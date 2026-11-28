@@ -607,7 +607,7 @@ async def set_profile(req: Request):
 
 def _portrait_file(p: dict[str, Any]) -> Path | None:
     """Newest plate for this profile, else its default portrait, else None."""
-    slug = p.get("slug", "mm")
+    slug = p.get("slug", "demo")
 
     def newest(pat: str) -> Path | None:
         c = sorted((q for q in IMG_DIR.glob(pat) if q.is_file()),
@@ -751,7 +751,7 @@ async def expression(mood: str):
     Naming: expr_<slug>_<mood>.png inside the assets dir. A persona with no
     rendered expression 404s and the page keeps their current look."""
     mood = re.sub(r"[^a-z_]", "", mood.lower())
-    slug = (_active_profile().get("slug") or "mm")
+    slug = (_active_profile().get("slug") or "demo")
     cands = [IMG_DIR / f"expr_{slug}_{mood}.png"]
     for cand in cands:
         if cand.exists():
@@ -889,7 +889,7 @@ async def _generate_plate(prompt: str, profile: dict[str, Any] | None = None,
     """Per-profile generation: LoRA/t2i via pg_lora_t2i, reference-anchored via
     pg_img2img, instruction edits via pg_qedit. Output: assets/plates_<slug>_<ts>.png."""
     prof = profile or _active_profile()
-    slug = prof.get("slug", "mm")
+    slug = prof.get("slug", "demo")
     g = prof.get("gen", {})
     ckpt = g.get("checkpoint", COMFY_CFG.get("checkpoint", "RealVisXL_V5.0_fp16.safetensors"))
     seed_prompt = g.get("prompt_seed", COMFY_CFG.get("prompt_seed", ""))

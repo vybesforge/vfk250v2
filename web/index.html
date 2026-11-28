@@ -203,7 +203,7 @@
     line-height: 1.5;
     word-wrap: break-word;
   }
-  .msg.mm {
+  .msg.bot {
     align-self: flex-start;
     background: var(--surface2);
     border: 1px solid var(--border);
@@ -839,7 +839,7 @@ async function sendChat() {
   saveHistory();
 
   // thinking indicator
-  const thinkDiv = addMsg('...', 'mm');
+  const thinkDiv = addMsg('...', 'bot');
   thinkDiv.style.opacity = '0.5';
 
   try {
@@ -855,7 +855,7 @@ async function sendChat() {
     thinkDiv.remove();
 
     if (d.ok) {
-      addMsg(d.text, 'mm', d.stim);
+      addMsg(d.text, 'bot', d.stim);
       state.history.push({role: 'assistant', content: d.text});
       saveHistory();
       speak(d.text);
@@ -873,11 +873,11 @@ async function sendChat() {
       // mood shift
       updateMood(d.text);
     } else {
-      addMsg('I lost you for a second. The brain dot went red — try again.', 'mm');
+      addMsg('I lost you for a second. The brain dot went red — try again.', 'bot');
     }
   } catch(e) {
     thinkDiv.remove();
-    addMsg('Something broke on my end. ' + e.message, 'mm');
+    addMsg('Something broke on my end. ' + e.message, 'bot');
   }
 }
 
@@ -913,7 +913,7 @@ async function driveK250(level, pattern, secs, level2, pattern2) {
     if (d.ok && d.queued) {
       // a block is already running — the bridge holds this one and fires it after
       addMsg(`⚡ Queued behind the running block (#${d.position}): ${pattern} ${level}% · ${secs}s`
-             + (dual ? ` · ch2 ${pattern2} ${body.level2}%` : ''), 'mm');
+             + (dual ? ` · ch2 ${pattern2} ${body.level2}%` : ''), 'bot');
     } else if (d.ok) {
       state.level = level;
       state.pattern = pattern;
@@ -922,7 +922,7 @@ async function driveK250(level, pattern, secs, level2, pattern2) {
       state.running = true;
       updateK250UI();
     } else {
-      addMsg('The box refused that: ' + (d.error || 'unknown'), 'mm');
+      addMsg('The box refused that: ' + (d.error || 'unknown'), 'bot');
     }
   } catch(e) {
     console.error('drive error', e);
@@ -937,9 +937,9 @@ async function stopK250() {
     state.pattern = null;
     state.running = false;
     updateK250UI();
-    addMsg(d.confirmed_zero ? 'Zero. Confirmed.' : 'Stopped. Check the box.', 'mm');
+    addMsg(d.confirmed_zero ? 'Zero. Confirmed.' : 'Stopped. Check the box.', 'bot');
   } catch(e) {
-    addMsg('Stop sent but I could not confirm zero. Hold a knob for two seconds if it is still on.', 'mm');
+    addMsg('Stop sent but I could not confirm zero. Hold a knob for two seconds if it is still on.', 'bot');
   }
 }
 
@@ -1085,7 +1085,7 @@ webcamToggle.onchange = async () => {
       webcamPreview.classList.add('active');
       visionTimer = setInterval(captureFrame, 3000);   // frames flow only while ON
     } catch(e) {
-      addMsg('Webcam denied or not found. ' + e.message, 'mm');
+      addMsg('Webcam denied or not found. ' + e.message, 'bot');
       webcamToggle.checked = false;
       state.webcamOn = false;
     }
@@ -1132,8 +1132,8 @@ $('clear-btn').onclick = async () => {
   chatLog.innerHTML = '';
   try {
     const d = await (await fetch('/api/profile')).json();
-    addMsg(d.greeting || '...', 'mm');
-  } catch(e) { addMsg('...', 'mm'); }
+    addMsg(d.greeting || '...', 'bot');
+  } catch(e) { addMsg('...', 'bot'); }
 };
 
 // ─── mic / STT ───────────────────────────────────────────
@@ -1166,14 +1166,14 @@ micBtn.onclick = async () => {
           sendChat();
         }
       } catch(e) {
-        addMsg('STT failed: ' + e.message, 'mm');
+        addMsg('STT failed: ' + e.message, 'bot');
       }
     };
     mediaRecorder.start();
     recording = true;
     micBtn.classList.add('recording');
   } catch(e) {
-    addMsg('Mic denied or not found. ' + e.message, 'mm');
+    addMsg('Mic denied or not found. ' + e.message, 'bot');
   }
 };
 
@@ -1212,10 +1212,10 @@ function renderHistory(slug, greeting) {
   try { hist = JSON.parse(localStorage.getItem(HIST_KEY + slug) || '[]'); } catch(e) {}
   if (Array.isArray(hist) && hist.length) {
     state.history = hist;
-    hist.forEach(m => addMsg(m.content, m.role === 'user' ? 'user' : 'mm'));
+    hist.forEach(m => addMsg(m.content, m.role === 'user' ? 'user' : 'bot'));
   } else {
     state.history = [];
-    addMsg(greeting || '...', 'mm');
+    addMsg(greeting || '...', 'bot');
   }
 }
 
@@ -1249,7 +1249,7 @@ async function loadProfiles() {
       const pr = await (await fetch('/api/profile')).json();
       renderHistory(d.active, pr.greeting);
     } catch(e) { renderHistory(d.active, '...'); }
-    // restore the owner preference (MM/User toggle) across reloads
+    // restore the owner preference (Owner/User toggle) across reloads
     try {
       const savedOwner = localStorage.getItem(OWNER_KEY);
       if (savedOwner && document.querySelector(`.owner-btn[data-owner="${savedOwner}"]`)) {

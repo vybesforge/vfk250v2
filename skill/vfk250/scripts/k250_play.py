@@ -1689,7 +1689,7 @@ async def p_hr_follow(pl: Player, base: float, peak: float, secs: float):
     lo = float(os.environ.get("K250_HR_LO", "105"))    # bpm at the calm end: below this he's
                                                        # coasting, so "up" starts climbing here
     hi = float(os.environ.get("K250_HR_HI", "140"))    # bpm at the hard end: above this is work.
-                                                       # Tuned live on the box 2026-11-09 (MM notes:
+                                                       # Tuned live on the box 2026-11-09 (field notes:
                                                        # push <105, ease >140; stale -> hold low).
     if hi <= lo:
         hi = lo + 1.0

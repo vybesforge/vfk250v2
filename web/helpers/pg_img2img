@@ -4,7 +4,7 @@
   pg_img2img --image /path/to/face.png \
       --ckpt RealVisXL_V5.0_fp16.safetensors \
       --prompt "blue eyes, huge ass, huge tits, thin waist, asian female, ..." \
-      --denoise 0.6 --w 832 --h 1216 --steps 34 --cfg 6.5 --prefix mm_pose
+      --denoise 0.6 --w 832 --h 1216 --steps 34 --cfg 6.5 --prefix demo_pose
 
 Prints the absolute path of the first saved image.
 """
