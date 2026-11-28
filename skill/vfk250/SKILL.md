@@ -72,19 +72,8 @@ python3 scripts/run_block.py --cap CAP --level LVL --secs SECS --pattern tide
 
 - Prints one JSON record `{pid, log, state: STARTING_NOT_VERIFIED, ...}` plus a LAUNCHED line. The launcher exiting is NOT the end of playback.
 - Read the log once: expect `PLAY <pattern> base=...%`, `PW` echoes while it runs, and at the end fresh `STATE: {"PW": 0}` lines with `all zeroed (ended)`. Only that fresh zero supports a "stopped/zero" claim.
-- **66 patterns** ship in the engine. Authoritative name list: `scripts/k250_codec.py` → `PATTERN_NAMES` (stdlib-only; the launcher pre-validates against it, so an unknown name is REFUSED before launch). All names — no lookup needed:
-```
-  arc, ascend, bounce, buzzline, climb, compress, cooldown, crawl, creep, 
-  crescendo, dice, dread, drift, dual, edge, edging_continuous, 
-  edging_pulse, edging_wave, engulf, fangs, flat, flick, friction, groove, 
-  heartbeat, heavy, high_sweep, hr_follow, jelly, knead, lie, lift, 
-  light_pulse, light_stutter, map, metronome, milker, mirror, pain_edge, 
-  pain_shocks, pain_slow_ramp, pain_stutter, power_sweep, power_sweep_rich, 
-  pulse, rain, ration, ripple, signature, sound, speed_step, speed_sweep, 
-  stutter, sweep_drop, sweep_hold_zero, swell, switchback, tease, 
-  teasing_continuous, teasing_pulse, teasing_stutter, thrust, tickles, 
-  tide, trap, verge
-```
+- **The log is compact.** Repeated identical `STATE:` lines collapse to one line plus `(previous repeated xN)`, so a five-minute run is ~200 tokens, not ~12,000. **Read it whole — do not `grep` around it.** A `PW: 0` always appears on a change, which is exactly what confirms a stop. `K250_STATE_RAW=1` restores one line per notification if you ever need the raw stream.
+- **Eight patterns are launchable** (the ones with a tuned envelope): `arc`, `compress`, `signature`, `speed_sweep`, `sweep_drop`, `swell`, `tease`, `tide`. The engine ships **66**; the full list is in `references/patterns.md`. To ask at runtime, cheapest first: `scripts/k250_control.py pattern --list`, or read `k250_codec.PATTERN_NAMES` (stdlib-only — the launcher pre-validates against it, so an unknown name is REFUSED before launch).
 - Optional envelope: `--base B --peak P` override the flat `--level` (both ≤ cap; the JSON record echoes level, base and peak).
 - Bounds enforced in launcher AND driver: `0 < level <= cap <= 100`, `1 <= secs <= 3600`.
 

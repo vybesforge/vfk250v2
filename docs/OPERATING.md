@@ -32,6 +32,10 @@ The wearer's stop word overrides everything. Default is `red`.
   **Never** wrap it in `timeout` and never pipe it to `head` — that kills a long
   scene after a few seconds.
 - Read the log it prints for `PLAY <wave> ...` and then `STATE: {"PW": N}`.
+- **The log is compact on purpose** — repeated identical `STATE:` lines collapse to
+  one line plus `(previous repeated xN)`, so a whole five-minute run is ~200 tokens
+  instead of ~12,000. Read it whole; do not `grep` around it. A `PW: 0` always
+  appears on a change, which is what confirms a stop.
 - **Do not start a second run while one is going.**
 
 ## 2. Change it while it runs
