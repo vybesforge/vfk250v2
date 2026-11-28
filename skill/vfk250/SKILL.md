@@ -113,11 +113,32 @@ and keeps the scene; stop ends the run.
 "$VK250_PY" scripts/k250_control.py resume      # back to the pattern's own level
 "$VK250_PY" scripts/k250_control.py level 34    # move the level LIVE, no restart
 "$VK250_PY" scripts/k250_control.py level 45 --channel 2
+"$VK250_PY" scripts/k250_control.py speed 4000  # lock CHARACTER (MA); higher = slower beat
+"$VK250_PY" scripts/k250_control.py speed --auto  # release it back to the wave
+"$VK250_PY" scripts/k250_control.py pattern tease # swap the DRIVER'S wave mid-run
+"$VK250_PY" scripts/k250_control.py pattern --list
 "$VK250_PY" scripts/k250_control.py kill        # zero AND end the run
 "$VK250_PY" scripts/k250_control.py status      # read the last ack; no BLE, no box
 ```
 
-`k250-zero` / `k250-resume` / `k250-level` in `bin/` are the same for a human's fingers.
+`k250-zero` / `k250-resume` / `k250-level` / `k250-speed` / `k250-pattern` in `bin/`
+are the same for a human's fingers.
+
+**`level` vs `speed` vs `pattern` — three different axes, do not mix them up:**
+
+| command | axis | what it changes |
+|---|---|---|
+| `level N` | POWER | where the wave sits; the shape moves, it is not flattened |
+| `speed N` | MA (character) | buzz ↔ thump; **locked**, so a sweeping wave cannot undo it |
+| `pattern NAME` | the wave itself | the driver's OWN waveform — **not** the box's `PA` slot |
+
+**`pattern` is not the box's pattern.** On v2 firmware the box refuses pattern (`PA`)
+writes over BLE entirely: its own slot is set BY HAND on the device and no software
+here changes it. What `pattern` swaps is the driver's local waveform — the stream of
+`PW` values it sends. That one is ours, and it is swappable live. The session's clock
+does not reset on a swap: he gets the new wave for the time remaining, and the run
+keeps its deadline, ceiling and link. An unknown name is acked `pattern-refused` —
+never silently ignored, never faked.
 
 **How it works.** The box has ONE BLE link and the running driver owns it, so a
 mid-scene change cannot be a second BLE client. The command is a *message*:

@@ -47,7 +47,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from k250_codec import runtime_dir          # noqa: E402
+from k250_codec import runtime_dir, PATTERN_NAMES         # noqa: E402
 
 
 def control_path() -> str:
@@ -70,7 +70,8 @@ def _write_json(path: str, obj: dict) -> None:
     os.replace(tmp, path)
 
 
-def send(cmd: str, level: float | None = None, channel: int | None = None) -> dict:
+def send(cmd: str, level: float | None = None, channel: int | None = None,
+         ma: float | None = None, name: str | None = None) -> dict:
     """Post one command to the running driver. Returns the message actually written."""
     seq = 0
     cur = read_control()
@@ -81,6 +82,10 @@ def send(cmd: str, level: float | None = None, channel: int | None = None) -> di
         msg["level"] = level
     if channel is not None:
         msg["channel"] = channel
+    if ma is not None:
+        msg["ma"] = ma
+    if name is not None:
+        msg["name"] = name
     _write_json(control_path(), msg)
     return msg
 
@@ -144,11 +149,16 @@ async def ack_wait(seq: int, timeout: float = 3.0) -> dict | None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         description="zero / resume / level / kill a RUNNING k250 driver without guessing")
-    ap.add_argument("cmd", choices=["zero", "pause", "resume", "level", "kill", "status"])
-    ap.add_argument("n", nargs="?", type=float,
-                    help="for `level`: the new level, in percent")
+    ap.add_argument("cmd", choices=["zero", "pause", "resume", "level", "speed",
+                                    "pattern", "kill", "status"])
+    ap.add_argument("n", nargs="?", default=None,
+                    help="level: percent. speed: MA value. pattern: the wave name.")
     ap.add_argument("--channel", type=int, default=1, choices=[1, 2, 3, 4],
                     help="for `level`: which channel (default 1)")
+    ap.add_argument("--auto", action="store_true",
+                    help="for `speed`: release the lock, hand character back to the pattern")
+    ap.add_argument("--list", action="store_true",
+                    help="for `pattern`: print the waves this driver knows, then stop")
     ap.add_argument("--timeout", type=float, default=3.0,
                     help="seconds to wait for the driver to acknowledge")
     ap.add_argument("--quiet", action="store_true")
@@ -161,18 +171,60 @@ def main(argv=None) -> int:
         print(json.dumps({"control": ctl, "ack": ok}, indent=2))
         return 0
 
+    def _num(what):
+        """Parse the positional as a number, or say what was wrong with it.
+
+        The positional is a bare string because `pattern` takes a NAME and the
+        others take numbers — one slot, three meanings, and guessing is how a
+        typo becomes a command.
+        """
+        try:
+            return float(a.n)
+        except (TypeError, ValueError):
+            print(f"{what} needs a number, got {a.n!r}", file=sys.stderr)
+            raise SystemExit(2)
+
+    level = ma = None
     if cmd == "level":
         if a.n is None:
             print("level needs a number: k250_control.py level 30", file=sys.stderr)
             return 2
+        level = _num("level")
         # Typo guard only. The real ceiling is the driver's, and it stays there:
         # a level above it is clamped by the driver, never honoured by this tool.
-        if not 0 <= a.n <= 100:
-            print(f"level {a.n:g} is not a percent between 0 and 100", file=sys.stderr)
+        if not 0 <= level <= 100:
+            print(f"level {level:g} is not a percent between 0 and 100", file=sys.stderr)
             return 2
 
-    msg = send(cmd, level=a.n if cmd == "level" else None,
-               channel=a.channel - 1 if cmd == "level" else None)
+    if cmd == "speed":
+        if a.auto:
+            ma = -1.0                       # the driver's "release the lock" signal
+        elif a.n is None:
+            print("speed needs a value (0..10000, higher = slower beat) or --auto",
+                  file=sys.stderr)
+            return 2
+        else:
+            ma = _num("speed")
+            if ma > 10000:
+                print(f"speed {ma:g} is past the top of the MA axis (10000)",
+                      file=sys.stderr)
+                return 2
+
+    if cmd == "pattern":
+        if a.list:
+            print("\n".join(PATTERN_NAMES))
+            return 0
+        if not a.n:
+            print(f"pattern needs a name from: {', '.join(PATTERN_NAMES)}",
+                  file=sys.stderr)
+            return 2
+        if a.n not in PATTERN_NAMES:
+            # The DRIVER owns this list; refusing here just saves a round trip.
+            print(f"'{a.n}' is not one of: {', '.join(PATTERN_NAMES)}", file=sys.stderr)
+            return 2
+
+    msg = send(cmd, level=level, channel=a.channel - 1 if cmd == "level" else None,
+               ma=ma, name=a.n if cmd == "pattern" else None)
     got = wait_ack(msg["seq"], a.timeout)
     if got is None:
         # NOT a failure of the box — nothing was ever driven. Say what it means.
@@ -186,7 +238,8 @@ def main(argv=None) -> int:
               f"(seq {got.get('seq')})", flush=True)
     # The driver is the authority on whether the box is at zero; it reports the
     # channels it zeroed in the ack, so we echo that rather than assuming.
-    return 0 if got.get("state") in ("paused", "running", "stopping", "level") else 1
+    return 0 if got.get("state") in ("paused", "running", "stopping", "level",
+                                     "speed", "pattern") else 1
 
 
 if __name__ == "__main__":

@@ -201,6 +201,73 @@ def test_nobody_listening():
     check("CLI exits 2 when nobody answered", out == 2, f"exit {out}")
 
 
+async def test_speed_lock():
+    print("\nspeed: lock the character; a sweep can no longer re-write it")
+    pl, box = new_player()
+    pl.ma_top = 2500.0
+    pl.ma_out_max = None
+    task = asyncio.create_task(pl.watch_control())   # a driver must be listening
+    await asyncio.sleep(0.3)
+
+    pl._ma = None
+    box.sent.clear()
+    await pl.ma(1000)
+    check("unlocked, the pattern's own value goes out",
+          [o.get("MA") for o in box.sent if "MA" in o][-1] == "1000", str(box.sent))
+
+    msg = control.send("speed", ma=4000)
+    ack = await control.ack_wait(msg["seq"], 3.0)
+    check("speed acknowledged", (ack or {}).get("state") == "speed", str(ack))
+    check("driver holds the lock", pl.ma_lock == 4000.0, str(pl.ma_lock))
+
+    pl._ma = None
+    box.sent.clear()
+    await pl.ma(500)                       # the pattern keeps sweeping...
+    vals = [o.get("MA") for o in box.sent if "MA" in o]
+    check("a sweep can no longer overwrite the lock", vals and vals[-1] == "2500", str(vals))
+
+    msg = control.send("speed", ma=-1)     # --auto
+    ack = await control.ack_wait(msg["seq"], 3.0)
+    check("--auto released the lock", pl.ma_lock is None, str(pl.ma_lock))
+
+    pl._ma = None
+    box.sent.clear()
+    await pl.ma(500)
+    check("the wave drives character again",
+          [o.get("MA") for o in box.sent if "MA" in o][-1] == "500", str(box.sent))
+
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+
+
+async def test_pattern_swap():
+    print("\npattern: swap the DRIVER'S wave (never the box's PA slot)")
+    pl, box = new_player()
+    task = asyncio.create_task(pl.watch_control())
+    await asyncio.sleep(0.3)
+
+    msg = control.send("pattern", name="tease")
+    ack = await control.ack_wait(msg["seq"], 3.0)
+    check("a known wave is accepted", (ack or {}).get("state") == "pattern", str(ack))
+    check("the driver queued it as the next wave", pl.pattern_next == "tease",
+          str(pl.pattern_next))
+    check("swapping does not end the run", pl.stop is False)
+
+    msg = control.send("pattern", name="not_a_wave")
+    ack = await control.ack_wait(msg["seq"], 3.0)
+    check("an unknown wave is REFUSED, never faked",
+          (ack or {}).get("state") == "pattern-refused", str(ack))
+
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+
+
 async def test_stale_command_ignored():
     print("\nstale command: a message to a PREVIOUS driver is not obeyed")
     # The control file persists on disk. A leftover "zero" must not pause a run
@@ -245,6 +312,8 @@ async def main():
     await test_level_moves_shape_without_restart()
     await test_watch_control_zero_and_resume()
     await test_stale_command_ignored()
+    await test_speed_lock()
+    await test_pattern_swap()
     test_nobody_listening()
 
     print()

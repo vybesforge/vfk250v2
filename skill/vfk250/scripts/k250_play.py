@@ -79,6 +79,16 @@ class Player:
         # so ch2 can never inherit ch1's numbers.
         self.level_ref: dict[int, float] = {}
         self.level_now: dict[int, float] = {}
+        # LOCKED frequency: `speed N` overrides whatever the running pattern is
+        # asking for. A sweep would otherwise quietly undo the decision on its
+        # very next tick — the character of the whole run is the driver's call,
+        # not something a wave gets to keep editing behind her back.
+        self.ma_lock: float | None = None
+        # NEXT WAVEFORM: `pattern <name>` swaps the driver's own local wave mid-run.
+        # This is NOT the box's pattern slot (PA) — v2 firmware refuses those over
+        # BLE and they are set by hand. These are ours, sent as PW, and they are
+        # swappable without touching the link.
+        self.pattern_next: str | None = None
         # Seconds before an unchanged power value is re-sent anyway as a safety
         # net. Keeps the box's LCD quiet without ever leaving it silently stale.
         # 0 = write power on every tick (the old behaviour).
@@ -390,6 +400,24 @@ class Player:
                     control.ack(msg, "level",
                                 {"level": self.level_now[ch], "channel": ch + 1})
                     log(f"LEVEL -> {self.level_now[ch]:g}% on ch{ch + 1}")
+                elif cmd == "speed" and msg.get("ma") is not None:
+                    v = float(msg["ma"])
+                    self.ma_lock = None if v < 0 else v
+                    self._ma = None                     # force the write out
+                    if self.ma_lock is not None:
+                        await self.ma(self.ma_lock)
+                    control.ack(msg, "speed", {"speed": self.ma_lock})
+                    log("SPEED -> " + ("pattern (auto)" if v < 0 else f"{v:g} locked"))
+                elif cmd == "pattern" and msg.get("name"):
+                    name = str(msg["name"])
+                    if name in PATTERN_NAMES:
+                        self.pattern_next = name
+                        control.ack(msg, "pattern", {"pattern": name})
+                        log(f"PATTERN -> {name}")
+                    else:
+                        # Say so rather than pretending to have switched him.
+                        control.ack(msg, "pattern-refused", {"pattern": name})
+                        log(f"PATTERN REFUSED: '{name}' is not one of {PATTERN_NAMES}")
                 elif cmd == "kill" and not self.stop:
                     self.stop = True
                     control.ack(msg, "stopping")
@@ -421,6 +449,9 @@ class Player:
 
         The box holds MA and PW independently — writing MA does not clear PW.
         Only a PATTERN CHANGE (PA) zeroes them."""
+        # A LOCKED frequency wins over whatever the pattern is asking for.
+        if self.ma_lock is not None:
+            value = self.ma_lock
         num = max(0.0, min(value, self.ma_cap()))
         if self.ma_out_max:                        # a firmware with a shorter axis
             num = round(num * self.ma_out_max / (self.ma_top or 1.0))
@@ -2126,7 +2157,33 @@ async def main():
 
         log(f"PLAY {a.pattern} base={a.base}% peak={a.peak}% secs={a.secs}")
         try:
-            await PATTERNS[a.pattern](pl, a.base, a.peak, a.secs)
+            # Play the wave, and let a `pattern` command swap it mid-run. The
+            # session's clock is the deadline, not the wave: a swap changes what
+            # he is feeling for the time that is left, and never restarts the run.
+            name = a.pattern
+            while not pl.stop and not pl.expired():
+                left = max(0.0, pl.deadline - time.time())
+                if left <= 0:
+                    break
+                t = asyncio.create_task(PATTERNS[name](pl, a.base, a.peak, left))
+                while (not t.done() and not pl.stop and not pl.expired()
+                       and not pl.pattern_next):
+                    await asyncio.sleep(0.05)
+                if t.done():
+                    await t                     # propagate a real error
+                    break                        # the wave ran its full length
+                t.cancel()
+                try:
+                    await t
+                except asyncio.CancelledError:
+                    pass
+                if pl.pattern_next and not pl.stop and not pl.expired():
+                    name, pl.pattern_next = pl.pattern_next, None
+                    left = max(0.0, pl.deadline - time.time())
+                    log(f"PLAY {name} base={a.base}% peak={a.peak}% "
+                        f"secs={left:.0f}  (swapped live)")
+                else:
+                    break
         finally:
             ctl.cancel()
             await pl.w(0)

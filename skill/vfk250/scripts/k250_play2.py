@@ -82,6 +82,8 @@ class DualPlayer(kp.Player):
 
     async def ma_ch(self, ch: int, value: float):
         """Set frequency on ONE channel, same atomicity and keepalive as PW."""
+        if self.ma_lock is not None:          # `speed N` wins over the pattern
+            value = self.ma_lock
         num = max(0.0, min(value, self.ma_top))
         if self.ma_out_max:
             num = round(num * self.ma_out_max / (self.ma_top or 1.0))
