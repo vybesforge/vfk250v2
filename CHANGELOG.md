@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.1.1 — far smaller run logs
+
+The box echoes `PW` on every keepalive, so a five-minute run wrote ~2,700
+nearly-identical `STATE:` lines: a 50 KB log that was almost entirely repetition.
+Measured: **~12,600 tokens** of log to convey a few dozen useful lines — the
+single biggest cost in driving this box from a small local model, and it was paid
+*per block*, not once.
+
+`STATE:` output is now de-duplicated in **two lanes**, because the echoes
+interleave (`{"PW": 45}`, `{"MA": 60}`, `{"PW": 45}`, `{"MA": 61}`, …). A single
+"did the line change?" test sees each message as a change from the other and
+collapses nothing; separating **power** from **everything else** is what makes it
+work. Power is safety-critical and gets its own lane, so it prints the instant it
+moves — including the `PW: 0` that confirms a stop. A change is never suppressed;
+only repetition is, and it is reported as `(previous pw repeated xN)` rather than
+silently dropped. `flush_repeats()` reports the counts at shutdown, and
+`K250_STATE_RAW=1` restores one line per notification.
+
+Measured on real captured notification streams, honestly by case:
+
+| pattern | log, before | log, after |
+|---|---|---|
+| flat (no character sweep) | ~2,700 lines / **~12,600 tok** | ~12 lines / **~200 tok** |
+| sweeping (`swell`, per 250 s) | ~188 lines | ~99 lines / **~483 tok** |
+
+So a block's log costs roughly **200–1,200 tokens instead of ~12,600** — about
+90–99% smaller depending on whether the wave is moving the character axis. The
+flat case is the best case, not the rule.
+
+`SKILL.md` also names only the **eight patterns the launcher accepts** and points
+at `references/patterns.md` for the other 58.
+
+---
+
 ## 2.1.0 — the mid-scene control channel
 
 Before this release the driver had exactly one way to drop power: **stop**, which

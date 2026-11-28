@@ -1,7 +1,7 @@
 ---
 name: vfk250
 description: "Use when driving a Kink K250-4S e-stim box over BLE, single or dual channel."
-version: 2.0.0
+version: 2.1.1
 author: vybesforge
 license: Apache-2.0
 platforms: [linux, macos, windows]
