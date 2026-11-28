@@ -103,7 +103,43 @@ python3 scripts/run_block.py --cap 50 --level 30 --secs 300 --pattern swell \
   - Each driven channel's pattern slot must be set to **Manual by hand on the box**: v2 firmware refuses pattern (PA) writes over BLE; a blank slot rejects power (echoes `PW: 0`); a patterned slot runs the box's own generator on top of yours.
 - Start low (≈10%) on a freshly wired channel and verify per-channel echoes in the log before raising anything.
 
-## Stop
+## Zero (between beats) vs Stop (end the session)
+
+These are different acts and must not share a button. Zero drops him to nothing
+and keeps the scene; stop ends the run.
+
+```bash
+"$VK250_PY" scripts/k250_control.py zero        # power to 0, LINK HELD, session alive
+"$VK250_PY" scripts/k250_control.py resume      # back to the pattern's own level
+"$VK250_PY" scripts/k250_control.py level 34    # move the level LIVE, no restart
+"$VK250_PY" scripts/k250_control.py level 45 --channel 2
+"$VK250_PY" scripts/k250_control.py kill        # zero AND end the run
+"$VK250_PY" scripts/k250_control.py status      # read the last ack; no BLE, no box
+```
+
+`k250-zero` / `k250-resume` / `k250-level` in `bin/` are the same for a human's fingers.
+
+**How it works.** The box has ONE BLE link and the running driver owns it, so a
+mid-scene change cannot be a second BLE client. The command is a *message*:
+`k250_control.py` writes `control.json` in the runtime dir, the driver's
+`watch_control()` task reads it and acts, and the driver writes an **ack tied to
+the seq that asked** so the caller can tell "the driver did it" from "nobody was
+listening".
+
+- `zero` writes `PW=0` on **every live channel**, not just the selected one, and
+  sets `paused`; the run keeps its link, its deadline and `stop=False`.
+  `w()`/`w_ch()` clamp to 0 while paused, so *every* pattern obeys without any
+  pattern knowing about pause. Zero writes still go through, so the tick doubles
+  as a keepalive at zero.
+- `resume` clears `paused` AND the power-write cache — otherwise the cache would
+  see the level as "unchanged" and he would stay at zero.
+- **Exit 2 = NO DRIVER ANSWERED**: nothing was sent to the box, power is
+  unchanged. That is not a zero and must never be reported as one. To get power
+  to zero with no driver running, that is `k250-stop` — it connects and kills.
+- A `zero` only reaches a driver that was started **after** this landed; a
+  driver already in memory keeps running its own code. If in doubt, `status`.
+
+## Stop — the session ender
 
 ```bash
 "$VK250_PY" scripts/k250_stop.py
@@ -112,6 +148,7 @@ python3 scripts/run_block.py --cap 50 --level 30 --secs 300 --pattern swell \
 - Kills any running `k250_play*` driver, then zeroes every plugged channel and prints a `STOPPED:` line naming the channels it wrote.
 - Exit 1 / no zero echo = UNCONFIRMED → physical power-off (hold a knob ~2 s). Never SIGKILL a driver yourself: the box holds its last power with no dead-man switch.
 - **Link drop mid-run**: `k250_play2.py` catches the dead link during shutdown, makes ONE fresh reconnect attempt to zero every driven channel, and exits **4 = ZEROING UNCONFIRMED** if that also fails (the log then carries the physical power-off instruction). Treat exit 4 as an unconfirmed stop, never as success.
+- A kill cannot be undone by `resume` — the driver is gone. That is the point.
 
 ## Status / ownership (read-only; never touches BLE)
 

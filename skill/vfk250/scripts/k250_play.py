@@ -29,6 +29,7 @@ import time
 from k250_codec import READ_ALL, PATTERN_NAMES
 
 from k250_ble import K250, find
+import k250_control as control
 
 T0 = time.time()
 
@@ -68,6 +69,16 @@ class Player:
         self.override_power = False
         self._ch_last = {}            # per-channel slew state
         self._pw_sent = {}            # per-channel (value, timestamp) of the last PW write
+        # PAUSED: power held at 0 on every live channel while the link and the
+        # session stay up. Set by `k250_control.py zero`, cleared by `resume`.
+        # NOT the same as `stop` — a stop ends the run; this is the beat between.
+        self.paused = False
+        # Live level control: `level N` moves the whole pattern SHAPE so its
+        # designed peak lands on N — it does not flatten the wave, because the
+        # wave is the scene and the level is only where it sits. Keyed by channel
+        # so ch2 can never inherit ch1's numbers.
+        self.level_ref: dict[int, float] = {}
+        self.level_now: dict[int, float] = {}
         # Seconds before an unchanged power value is re-sent anyway as a safety
         # net. Keeps the box's LCD quiet without ever leaving it silently stale.
         # 0 = write power on every tick (the old behaviour).
@@ -242,6 +253,16 @@ class Player:
         therefore drives all plugged channels without knowing about them."""
         p = max(0.0, min(p, self.hardcap))
 
+        # A PAUSED run stays at zero on every live channel. This is the whole
+        # mechanism: every pattern in the file routes its power through w(), so
+        # clamping here holds him at nothing without any pattern knowing about
+        # pause, and without the driver ever letting go of the link. Zero writes
+        # still go through, so the tick doubles as a keepalive at zero.
+        if self.paused:
+            p = 0.0
+        else:
+            p = self._scaled(p, 0)
+
         # Pick the channel we're writing to.
         # MULTI-CHANNEL PULLED (2026-09-18): the engine drives ch1 ONLY. The
         # rotation branch that walked channels 2-4 is gone entirely — nothing may
@@ -286,6 +307,94 @@ class Player:
                 return
             await self.w(p)
             await asyncio.sleep(tick)
+
+    def _scaled(self, p: float, ch: int = 0) -> float:
+        """Apply the live level control to a pattern's output.
+
+        A run is designed for a peak (`--peak`), and `level N` moves the whole
+        shape so that peak lands on N. Shape is preserved deliberately: flattening
+        a wave to hit a number throws away the scene to hit a figure. No level has
+        been set (`level_now` missing) means the pattern runs as authored.
+
+        This can only ever be brought back down by the caller's clamp to the
+        hardcap afterwards — the ceiling is not negotiable from here.
+        """
+        ref = self.level_ref.get(ch)
+        now = self.level_now.get(ch)
+        if not ref or ref <= 0 or now is None:
+            return p
+        if now <= 0:
+            return 0.0
+        return p * (now / ref)
+
+    async def force_zero(self) -> list[int]:
+        """Write PW=0 on EVERY live channel, now, without dropping the link.
+
+        `zero` must not mean "the channel we happened to be writing to". A zero
+        that leaves another plugged channel energised is not a zero, so this
+        walks the channels the box actually reported live and writes each one —
+        the same per-channel obligation k250_stop.py carries, minus the kill.
+
+        Returns the 1-based channels zeroed, so the caller can report exactly
+        what it did rather than that it "stopped".
+        """
+        chans = list(self.channels) or [0]
+        self._pw_sent = {}
+        for ch in chans:
+            await self.select(ch)
+            await self.k.send({"PW": "0"})
+            await asyncio.sleep(0.05)
+        # Seed the write cache with zero so `resume` is guaranteed to re-send the
+        # pattern's own level (the cache would otherwise skip it as unchanged).
+        self._pw_sent = {ch: ("0", time.time()) for ch in chans}
+        return [c + 1 for c in chans]
+
+    async def watch_control(self) -> None:
+        """Act on the pause/resume channel for as long as this run lasts.
+
+        The box has ONE BLE link and this driver owns it, so a mid-scene change
+        cannot arrive as a second client. It arrives as a message on the control
+        file instead — see k250_control.py.
+
+        Every command is acked, tied to the seq that asked for it, so the caller
+        can tell "the driver did it" from "nobody was listening" — which are very
+        different, and only one of them means the box is at zero.
+        """
+        # A message written BEFORE this run began is not an instruction to THIS
+        # run. The control file persists on disk, so without this guard the next
+        # driver to start reads the last thing said to its predecessor and obeys
+        # it — which is how a fresh block began life already paused at zero.
+        since = time.time()
+        last_seq = None
+        while not self.stop:
+            msg = control.read_control()
+            if msg and float(msg.get("ts", 0) or 0) < since:
+                msg = None                      # stale: said to a previous driver
+            if msg and msg.get("seq") != last_seq:
+                last_seq = msg.get("seq")
+                cmd = msg.get("cmd")
+                if cmd == "zero" and not self.paused:
+                    self.paused = True
+                    chans = await self.force_zero()
+                    control.ack(msg, "paused", {"channels": chans})
+                    log(f"PAUSED — PW=0 on channels {chans}, link held")
+                elif cmd == "resume" and self.paused:
+                    self.paused = False
+                    self._pw_sent = {}
+                    control.ack(msg, "running")
+                    log("RESUMED — back to the pattern's own level")
+                elif cmd == "level" and msg.get("level") is not None:
+                    ch = int(msg.get("channel", 0) or 0)
+                    self.level_now[ch] = max(0.0, float(msg["level"]))
+                    self._pw_sent = {}          # force the new level out at once
+                    control.ack(msg, "level",
+                                {"level": self.level_now[ch], "channel": ch + 1})
+                    log(f"LEVEL -> {self.level_now[ch]:g}% on ch{ch + 1}")
+                elif cmd == "kill" and not self.stop:
+                    self.stop = True
+                    control.ack(msg, "stopping")
+                    log("!! KILL — zeroing and ending the session")
+            await asyncio.sleep(0.15)
 
     async def sleep(self, secs: float):
         end = time.time() + secs
@@ -1997,6 +2106,14 @@ async def main():
         log(f"live channels: {[c + 1 for c in live]}")
         pl.deadline = time.time() + a.secs
 
+        # Where this run's shape sits. `level N` moves it live without a restart.
+        pl.level_ref[0] = float(a.peak) if a.peak and a.peak > 0 else 100.0
+        pl.level_now[0] = float(a.peak or 0.0)
+
+        # The pause/zero channel, live for the whole run. Without this the only
+        # way to drop power is to kill the driver — which tears down the link.
+        ctl = asyncio.create_task(pl.watch_control())
+
         def sigint(*_):
             pl.stop = True
             log("!! ABORT — zeroing")
@@ -2011,6 +2128,7 @@ async def main():
         try:
             await PATTERNS[a.pattern](pl, a.base, a.peak, a.secs)
         finally:
+            ctl.cancel()
             await pl.w(0)
             await asyncio.sleep(0.4)
             await k.send({"PW": "0"})

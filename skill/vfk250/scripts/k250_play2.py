@@ -60,6 +60,13 @@ class DualPlayer(kp.Player):
     async def w_ch(self, ch: int, p: float):
         """Write power to ONE channel: clamp, slew, then select+PW under lock."""
         p = max(0.0, min(p, self.hardcap_for(ch)))
+        # PAUSED holds every channel at zero while the link and session stay up;
+        # see kp.Player.w(). Per-channel here because ch2 must never inherit ch1's
+        # numbers — a pause that only caught ch1 would leave ch2 running.
+        if self.paused:
+            p = 0.0
+        else:
+            p = self._scaled(p, ch)
         p = self._slew_ch(ch, p)
         if self.stop and p > 0:
             return
@@ -375,6 +382,18 @@ async def main() -> int:
 
         pl.deadline = time.time() + a.secs
 
+        # Per-channel level references: ch2's shape is sized by ITS OWN peak, never
+        # ch1's (the 2026-09-18 over-drive rule).
+        pl.level_ref[0] = float(a.peak) if a.peak and a.peak > 0 else 100.0
+        pl.level_now[0] = float(a.peak or 0.0)
+        if dual:
+            pl.level_ref[1] = float(a.peak2) if a.peak2 and a.peak2 > 0 else 100.0
+            pl.level_now[1] = float(a.peak2 or 0.0)
+
+        # Same pause/zero channel as the single-channel driver: drop both channels
+        # to nothing mid-scene without tearing down the link.
+        ctl = asyncio.create_task(pl.watch_control())
+
         def sigint(*_):
             pl.stop = True
             log("!! ABORT — zeroing")
@@ -394,6 +413,7 @@ async def main() -> int:
         try:
             await asyncio.gather(*tasks)
         finally:
+            ctl.cancel()
             pl.stop = True
             driven = list(pl.channels)
             confirmed = False
