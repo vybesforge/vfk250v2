@@ -50,7 +50,7 @@ class Player:
         self.hardcap = hardcap
         self.stop = False
         self.last = None
-        self.ma_top = 2500.0          # apex of the ENGINE's speed axis; == box MA 100
+        self.ma_top = 100.0           # the box's own MA axis top. ONE axis: 0 slow, 100 fast.
         self.sweep_period = 8.0       # seconds per full speed sweep
         self.channels = [0]           # live channels (the driver sets these)
         self._ch = None
@@ -60,7 +60,7 @@ class Player:
         self._last_t = None
         self.channel_window = 0.4     # seconds to hold one channel before rotating
         self._last_rotate = 0.0
-        self.channel_caps = {}        # {"1": {"power":50,"frequency":2500}, ...}
+        self.channel_caps = {}        # {"1": {"power":50,"frequency":100}, ...}
         self._ch_last = {}            # per-channel slew state
         self._pw_sent = {}            # per-channel (value, timestamp) of the last PW write
         # PAUSED: power held at 0 on every live channel while the link and the
@@ -315,29 +315,14 @@ class Player:
             control.ack(msg, "level",
                         {"level": self.level_now[ch], "channel": ch + 1})
             log(f"LEVEL -> {self.level_now[ch]:g}% on ch{ch + 1}")
-        elif cmd == "speed" and (msg.get("ma") is not None
-                                 or msg.get("box_ma") is not None):
-            if msg.get("box_ma") is not None:
-                # The caller spoke the BOX's own axis (0..100). The conversion belongs
-                # HERE: ma_top is whatever this driver was launched with (--frequency),
-                # so the driver is the only thing that can map it right. The CLI used to
-                # multiply by a hardcoded 25, which is only true when ma_top is 2500 --
-                # on the run_block path (2000) `speed 50` landed on box MA 62.
-                bx = max(0.0, min(float(msg["box_ma"]), MA_BOX_APEX))
-                # box -> engine, i.e. the same inversion ma() applies on the way out
-                v = (MA_BOX_APEX - bx) * (self.ma_top or MA_BOX_APEX) / MA_BOX_APEX
-            else:
-                v = float(msg["ma"])
+        elif cmd == "speed" and msg.get("ma") is not None:
+            v = float(msg["ma"])
             self.ma_lock = None if v < 0 else v
             self._ma = None                     # force the write out
             if self.ma_lock is not None:
                 await self.ma(self.ma_lock)
-            box_echo = (round((1.0 - self.ma_lock / (self.ma_top or MA_BOX_APEX))
-                              * MA_BOX_APEX)
-                        if self.ma_lock is not None else None)
-            control.ack(msg, "speed", {"speed": self.ma_lock, "box_ma": box_echo})
-            log("SPEED -> " + ("pattern (auto)" if v < 0
-                               else f"{v:g} locked (box MA {box_echo})"))
+            control.ack(msg, "speed", {"speed": self.ma_lock})
+            log("SPEED -> " + ("pattern (auto)" if v < 0 else f"{v:g} locked"))
         elif cmd == "pattern" and msg.get("name"):
             name = str(msg["name"])
             if name in PATTERN_NAMES:
@@ -370,34 +355,21 @@ class Player:
         return min(self.cap_for(ch, "frequency", self.ma_top) for ch in self.channels)
 
     async def ma(self, value: float):
-        """Set the CHARACTER / frequency axis (the box calls it Multi Adjust; the
-        app calls it 'speed').
+        """Set the CHARACTER axis (the box calls it Multi Adjust; the app calls it 'speed').
 
-        DIRECTION -- settled on the box 2026-12-01, felt at flat power by the wearer:
-        box MA 0 is the SLOW end, box MA 100 is the FAST end.
+        ONE AXIS, and it is the box's own: 0 is the SLOWEST end, 100 is the FASTEST.
+        The number goes out as-is -- no scaling, no apex of our own, and no inverted twin
+        of this axis anywhere in this file. Settled on the box 2026-12-01 by the wearer at
+        flat power, after this project had spent a session carrying a 0..2500 "engine"
+        axis that ran 0 = buzziest and silently inverted every pattern.
 
-        The ENGINE's axis runs the other way up: 0 is the buzziest end, and all 65
-        patterns below are written that way ("MA=0 buzzes", "MA walks up to the slow
-        end"). So ma() INVERTS on the way out, and that inversion is load-bearing:
-
-            engine 0        -> box MA 100   (buzziest)
-            engine ma_top   -> box MA 0     (slowest)
-
-        Without it every pattern's gesture runs backwards -- a build that should tighten
-        into a buzz would loosen into a thump.
-
-        UNITS: the engine axis is 0..ma_top (2500 by default; the launcher passes it as
-        --frequency). Anything above the apex is clamped by ma_cap() first, so an
-        over-range value is simply the top of the axis.
-
-        The box holds MA and PW independently — writing MA does not clear PW.
-        Only a PATTERN CHANGE (PA) zeroes them."""
+        Anything above the top is clamped by ma_cap(), so an over-range value is simply
+        the top of the axis. The box holds MA and PW independently -- writing MA does not
+        clear PW. Only a PATTERN CHANGE (PA) zeroes them."""
         # A LOCKED frequency wins over whatever the pattern is asking for.
         if self.ma_lock is not None:
             value = self.ma_lock
-        num = max(0.0, min(value, self.ma_cap()))
-        # INVERTED on purpose: engine 0 is the buzziest end, box 0 is the slowest.
-        num = round((self.ma_top - num) * MA_BOX_APEX / (self.ma_top or 1.0))
+        num = round(max(0.0, min(value, self.ma_cap())))
         v = str(int(num))
         if getattr(self, "_ma", None) == v:
             return
@@ -410,25 +382,24 @@ class Player:
 # (Penetration, BJ/engulf, Milker, Lick, and the "Jelly"/"Fangs" wave shapes).
 # On the K250 the second axis (MA) is what carries the character: sliding along
 # it IS the gesture. Power is the shape; MA is what the shape is made of.
-# NOTE: the ENGINE's axis has 0 at the buzziest end, which is the opposite end from the
-# box's (box 0 is the slowest). ma() inverts to bridge them, so the "buzz -> thump"
-# docstrings below are honest as written. Settled on the box 2026-12-01; detail in
-# references/protocol.md.
+# MA below is the BOX'S OWN AXIS: 0 = slowest/heaviest, 100 = fastest/buzziest, and the
+# number is sent as written. There is no second axis and no conversion. A docstring that
+# says "MA climbs" means it moves toward the SLOW end (higher = slower), so read every
+# direction word against that. Settled on the box 2026-12-01; detail in protocol.md.
 
 # --- the box's output axes ----------------------------------------
 # One firmware means one set of numbers, so they are constants and not a table read
 # through a firmware key. Getting either wrong fails SILENTLY -- the box clamps and
 # the axis simply looks dead:
 #
-#   MA  the box's own axis is 0..100, measured by echo (MA 150 and MA 2500 both come
-#       back 100), and its direction is settled: 0 SLOW, 100 FAST. The ENGINE's axis is
-#       0..ma_top (2500 by default) and runs the other way up, 0 = buzziest, so ma()
-#       INVERTS: engine 0 -> box 100, engine ma_top -> box 0. Anything past the apex
-#       clamps first. Flip this and every pattern's gesture runs backwards.
+#   MA  the box's own axis, 0..100, measured by echo (MA 150 and MA 2500 both come back
+#       100) and settled by feel 2026-12-01: 0 SLOW, 100 FAST. This IS the axis the engine
+#       speaks -- patterns author 0..100 in the box's own direction, so nothing is scaled
+#       and nothing is inverted anywhere. (It used to be a separate 0..2500 axis running
+#       0 = buzziest, which silently ran every pattern's gesture backwards.)
 #   PW  the box takes the PERCENT itself -- verified on the box's own LCD: writing 30
 #       shows 30 %.
 #   PA  the box refuses every pattern write over BLE; it is set by hand on the box.
-MA_BOX_APEX = 100.0        # the box's own MA axis top
 PA_WRITABLE = False        # the box refuses PA writes over BLE
 
 
@@ -472,11 +443,11 @@ async def p_thrust(pl: Player, base: float, peak: float, secs: float):
     while time.time() - t0 < secs and not pl.stop:
         if pl.expired():
             return
-        await _ma_glide(pl, 0, 5500, 0.6)          # entry: buzzy -> slow heavy as it goes in
+        await _ma_glide(pl, 100, 0, 0.6)           # entry: buzzy -> slow heavy as it goes in
         await pl.hold(0.3, base * 0.5, tick=0.05)
         await pl.hold(0.3, deep * 0.75, tick=0.05)
         await pl.hold(0.9, deep, tick=0.05)          # deep, slow, heavy
-        await _ma_glide(pl, 5500, 0, 0.6)           # withdraw: slow heavy -> buzzy
+        await _ma_glide(pl, 0, 100, 0.6)           # withdraw: slow heavy -> buzzy
         await pl.hold(0.3, deep * 0.7, tick=0.05)
         await pl.hold(0.4, base * 0.35, tick=0.05)
 
@@ -492,24 +463,24 @@ async def p_engulf(pl: Player, base: float, peak: float, secs: float):
     while time.time() - t0 < secs and not pl.stop:
         if pl.expired():
             return
-        await pl.ma(0)
+        await pl.ma(100)
         for _ in range(3):
             await pl.hold(random.uniform(0.15, 0.25), peak * 0.9, tick=0.05)
             await pl.hold(random.uniform(0.12, 0.22), base * 0.4, tick=0.05)
-        await _ma_glide(pl, 0, 6000, 0.8)           # engulf: buzzy -> slow heavy
+        await _ma_glide(pl, 100, 0, 0.8)           # engulf: buzzy -> slow heavy
         await pl.hold(0.5, peak * 0.95, tick=0.05)
         await pl.hold(1.0, deep, tick=0.05)          # deep, slow, held
-        await _ma_glide(pl, 6000, 0, 0.6)           # release: slow heavy -> buzzy
+        await _ma_glide(pl, 0, 100, 0.6)           # release: slow heavy -> buzzy
         await pl.hold(0.6, base * 0.5, tick=0.05)
 
 
 
 
 async def p_sound(pl: Player, base: float, peak: float, secs: float):
-    """Sounding rod: slow, deliberate, deep. MA stays low and buzzy the whole
-    time while power creeps up over many seconds into a long hold at depth,
+    """Sounding rod: slow, deliberate, deep. MA sits at the buzzy end the whole
+    time (52) while power creeps up over many seconds into a long hold at depth,
     then withdraws just as slowly. The patience is the sensation."""
-    await pl.ma(1200)
+    await pl.ma(52)
     deep = min(pl.hardcap, peak)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
@@ -534,10 +505,10 @@ async def p_milker(pl: Player, base: float, peak: float, secs: float):
     while time.time() - t0 < secs and not pl.stop:
         if pl.expired():
             return
-        await _ma_glide(pl, 0, 5000, 1.2)          # womp: buzzy -> slow heavy
+        await _ma_glide(pl, 100, 0, 1.2)           # womp: buzzy -> slow heavy
         await pl.hold(1.8, deep, tick=0.05)
         await pl.hold(0.8, deep * 0.5, tick=0.05)
-        await _ma_glide(pl, 5000, 0, 0.4)          # buzz: slow heavy -> buzzy
+        await _ma_glide(pl, 0, 100, 0.4)           # buzz: slow heavy -> buzzy
         await pl.hold(0.9, peak * 0.85, tick=0.05)
         await pl.hold(0.4, base * 0.4, tick=0.05)
 
@@ -552,13 +523,13 @@ async def p_flick(pl: Player, base: float, peak: float, secs: float):
     while time.time() - t0 < secs and not pl.stop:
         if pl.expired():
             return
-        await pl.ma(0)
+        await pl.ma(100)
         for _ in range(random.randint(2, 4)):
             await pl.hold(random.uniform(0.12, 0.2), peak * 0.85, tick=0.04)
             await pl.hold(random.uniform(0.1, 0.2), base * 0.35, tick=0.04)
-        await _ma_glide(pl, 0, 1500, 0.5)          # sweep in
+        await _ma_glide(pl, 100, 40, 0.5)          # sweep in
         await pl.hold(random.uniform(0.7, 1.1), base + (peak - base) * 0.7, tick=0.05)
-        await _ma_glide(pl, 1500, 0, 0.4)          # sweep out
+        await _ma_glide(pl, 40, 100, 0.4)          # sweep out
         await pl.hold(0.4, base * 0.4, tick=0.05)
 
 
@@ -577,7 +548,7 @@ async def p_jelly(pl: Player, base: float, peak: float, secs: float):
         ph = (time.time() - t0) / 1.6 * 2 * math.pi
         await pl.w(lo + (hi - lo) * (0.5 - 0.5 * math.cos(ph)))
         # counterpoint: power high -> MA low (buzzy), power low -> MA high
-        await pl.ma(pl.ma_top * min(1.0, 1.2 + 1.2 * math.cos(ph)))
+        await pl.ma((1 - min(1.0, 1.2 + 1.2 * math.cos(ph))) * 100)
         await asyncio.sleep(0.06)
 
 
@@ -587,7 +558,7 @@ async def p_fangs(pl: Player, base: float, peak: float, secs: float):
     """Fangs: two quick bites per cycle -- a sharp pair of peaks with a small
     valley between, then a long low rest. MA stays low so each bite stays
     sharp and sudden."""
-    await pl.ma(0)
+    await pl.ma(100)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         if pl.expired():
@@ -609,7 +580,7 @@ async def p_fangs(pl: Player, base: float, peak: float, secs: float):
 async def p_heartbeat(pl: Player, base: float, peak: float, secs: float):
     """Heartbeat: lub-dub -- two quick surges then a pause, the classic. MA parked
     at the top of the axis so each beat is counted, not felt as buzz."""
-    await pl.ma(pl.ma_top)
+    await pl.ma(0)
     hi = min(pl.hardcap, peak)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
@@ -624,7 +595,7 @@ async def p_heartbeat(pl: Player, base: float, peak: float, secs: float):
 async def p_knead(pl: Player, base: float, peak: float, secs: float):
     """Knead: fast, even 0<->high alternation, like hands kneading. Regular and
     relentless -- no gaps to brace for."""
-    await pl.ma(1500)
+    await pl.ma(40)
     hi = min(pl.hardcap, peak)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
@@ -637,7 +608,7 @@ async def p_knead(pl: Player, base: float, peak: float, secs: float):
 async def p_crescendo(pl: Player, base: float, peak: float, secs: float):
     """Crescendo: discrete escalating pulses -- each one higher than the last,
     with a short drop between. Builds by steps, not a smooth ramp."""
-    await pl.ma(2000)
+    await pl.ma(20)
     hi = min(pl.hardcap, peak)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
@@ -657,21 +628,21 @@ async def p_compress(pl: Player, base: float, peak: float, secs: float):
     while time.time() - t0 < secs and not pl.stop:
         if pl.expired():
             return
-        await _ma_glide(pl, 2000, 9000, 4.0)       # sink to thump
+        await _ma_glide(pl, 20, 0, 4.0)            # sink to thump
         await pl.hold(3.0, hi, tick=0.08)
-        await _ma_glide(pl, 9000, 2000, 2.0)       # back up
+        await _ma_glide(pl, 0, 20, 2.0)            # back up
 
 
 async def p_friction(pl: Player, base: float, peak: float, secs: float):
-    """Friction: rapid granular pulses while MA climbs -- a rasping, dragging
-    feel, like something rough moving over you."""
+    """Friction: rapid granular pulses while MA climbs toward the slow end -- a
+    rasping, dragging feel, like something rough moving over you."""
     hi = min(pl.hardcap, peak)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         if pl.expired():
             return
         for i in range(8):
-            await pl.ma(800 + i * 900)
+            await pl.ma(max(68 - 36 * i, 0))
             await pl.hold(random.uniform(0.12, 0.3), hi, tick=0.03)
             await pl.hold(random.uniform(0.1, 0.25), base * 0.4, tick=0.03)
 
@@ -686,7 +657,7 @@ async def p_bounce(pl: Player, base: float, peak: float, secs: float):
             return
         for frac in (0.0, 0.33, 0.66, 1.0, 0.0):
             await pl.hold(0.6, base + (hi - base) * frac, tick=0.05)
-        await _ma_glide(pl, 0, 9000, 2.4)
+        await _ma_glide(pl, 100, 0, 2.4)
 
 
 async def p_ripple(pl: Player, base: float, peak: float, secs: float):
@@ -699,7 +670,7 @@ async def p_ripple(pl: Player, base: float, peak: float, secs: float):
             return
         for frac in (0.0, 0.5, 1.0, 0.73):
             await pl.hold(0.45, base + (hi - base) * frac, tick=0.04)
-        await _ma_glide(pl, 0, 9000, 1.8)
+        await _ma_glide(pl, 100, 0, 1.8)
 
 
 async def p_rain(pl: Player, base: float, peak: float, secs: float):
@@ -710,11 +681,11 @@ async def p_rain(pl: Player, base: float, peak: float, secs: float):
     while time.time() - t0 < secs and not pl.stop:
         if pl.expired():
             return
-        await pl.ma(1200)
+        await pl.ma(52)
         for _ in range(random.randint(8, 12)):
             await pl.hold(0.2, base + (hi - base) * random.uniform(0.4, 1.0), tick=0.03)
             await pl.hold(0.2, base * 0.4, tick=0.03)
-        await pl.ma(pl.ma_top)
+        await pl.ma(0)
         await pl.hold(random.uniform(3.0, 4.5), hi, tick=0.1)
 
 
@@ -727,9 +698,9 @@ async def p_tease(pl: Player, base: float, peak: float, secs: float):
         if pl.expired():
             return
         for frac in (0.2, 0.4, 0.6, 0.8, 1.0):
-            await pl.ma(2500 - frac * 1500)
+            await pl.ma(60 * frac)
             await pl.hold(0.7, base + (hi - base) * frac, tick=0.05)
-        await pl.ma(0)
+        await pl.ma(100)
         for _ in range(8):
             await pl.hold(0.2, hi, tick=0.03)
             await pl.hold(0.2, base * 0.3, tick=0.03)
@@ -744,7 +715,7 @@ async def p_tease(pl: Player, base: float, peak: float, secs: float):
 async def p_tickles(pl: Player, base: float, peak: float, secs: float):
     """Tickles: very low continuous stim, the 'is it even on?' frustration base.
     Barely-there power, steady buzzy MA."""
-    await pl.ma(800)
+    await pl.ma(68)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         if pl.expired():
@@ -754,7 +725,7 @@ async def p_tickles(pl: Player, base: float, peak: float, secs: float):
 
 async def p_light_pulse(pl: Player, base: float, peak: float, secs: float):
     """Light pulses: low intensity pulsing, gentle frustration. Slow even on/off."""
-    await pl.ma(1500)
+    await pl.ma(40)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         if pl.expired():
@@ -765,7 +736,7 @@ async def p_light_pulse(pl: Player, base: float, peak: float, secs: float):
 
 async def p_light_stutter(pl: Player, base: float, peak: float, secs: float):
     """Light stutter: low intensity stuttering, uneven gaps -- can't lock on."""
-    await pl.ma(1000)
+    await pl.ma(60)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         if pl.expired():
@@ -776,7 +747,7 @@ async def p_light_stutter(pl: Player, base: float, peak: float, secs: float):
 
 async def p_teasing_pulse(pl: Player, base: float, peak: float, secs: float):
     """Teasing pulses: medium pulsing, pleasant. A rhythm you can settle into."""
-    await pl.ma(2500)
+    await pl.ma(0)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         if pl.expired():
@@ -787,7 +758,7 @@ async def p_teasing_pulse(pl: Player, base: float, peak: float, secs: float):
 
 async def p_teasing_stutter(pl: Player, base: float, peak: float, secs: float):
     """Teasing stutter: medium stuttering, playful -- builds then pulls back."""
-    await pl.ma(1800)
+    await pl.ma(28)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         if pl.expired():
@@ -800,7 +771,7 @@ async def p_teasing_stutter(pl: Player, base: float, peak: float, secs: float):
 
 async def p_teasing_continuous(pl: Player, base: float, peak: float, secs: float):
     """Teasing continuous: medium continuous, a steady pleasant hum."""
-    await pl.ma(2000)
+    await pl.ma(20)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         if pl.expired():
@@ -810,7 +781,7 @@ async def p_teasing_continuous(pl: Player, base: float, peak: float, secs: float
 
 async def p_edging_pulse(pl: Player, base: float, peak: float, secs: float):
     """Edging pulses: high pulsing, pushes toward the edge. Stronger, faster."""
-    await pl.ma(pl.ma_top)
+    await pl.ma(0)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         if pl.expired():
@@ -828,14 +799,14 @@ async def p_edging_wave(pl: Player, base: float, peak: float, secs: float):
         if pl.expired():
             return
         ph = (time.time() - t0) / 6.0 * 2 * math.pi
-        await pl.ma(pl.ma_top)      # always pinned here: the old 3000-6000 swing was entirely above the axis
+        await pl.ma(0)      # always pinned here: the old 3000-6000 swing was entirely above the axis
         await pl.w(base + (peak - base) * (0.5 - 0.5 * math.cos(ph)))
         await asyncio.sleep(0.08)
 
 
 async def p_edging_continuous(pl: Player, base: float, peak: float, secs: float):
     """Edging continuous: high continuous, relentless -- no relief, just the line."""
-    await pl.ma(pl.ma_top)
+    await pl.ma(0)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         if pl.expired():
@@ -845,7 +816,7 @@ async def p_edging_continuous(pl: Player, base: float, peak: float, secs: float)
 
 async def p_pain_stutter(pl: Player, base: float, peak: float, secs: float):
     """Pain stutter: stuttering pain -- sharp, uneven, no rhythm to brace for."""
-    await pl.ma(0)
+    await pl.ma(100)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         if pl.expired():
@@ -857,7 +828,7 @@ async def p_pain_stutter(pl: Player, base: float, peak: float, secs: float):
 async def p_pain_slow_ramp(pl: Player, base: float, peak: float, secs: float):
     """Pain slow ramp: ramps slowly to painful intensity, then holds -- the
     build is the point, the arrival is the punishment."""
-    await pl.ma(0)
+    await pl.ma(100)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         if pl.expired():
@@ -870,7 +841,7 @@ async def p_pain_slow_ramp(pl: Player, base: float, peak: float, secs: float):
 
 async def p_pain_shocks(pl: Player, base: float, peak: float, secs: float):
     """Pain shocks: single sharp shocks with long gaps -- each one a surprise."""
-    await pl.ma(0)
+    await pl.ma(100)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         if pl.expired():
@@ -887,7 +858,7 @@ async def p_flat(pl: Player, base: float, peak: float, secs: float):
     or brace against. This gives them nothing: same level, buzziest character, for as
     long as the caller says, which is the point when the scene wants steadiness
     rather than drama."""
-    await pl.ma(0)
+    await pl.ma(100)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         if pl.expired():
@@ -968,18 +939,18 @@ async def p_verge(pl: Player, base: float, peak: float, secs: float):
     mode (MA to the top of the axis) so you can count the beats you can't have."""
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
-        await pl.ma(0)
+        await pl.ma(100)
         await pl.hold(random.uniform(4, 7), base)
-        await pl.ma(pl.ma_top)
-        await pl.hold(random.uniform(0.9, 1.5), min(pl.hardcap, peak), tick=0.05)
         await pl.ma(0)
+        await pl.hold(random.uniform(0.9, 1.5), min(pl.hardcap, peak), tick=0.05)
+        await pl.ma(100)
         await pl.hold(random.uniform(3, 6), base * 0.85)
 
 
 async def p_groove(pl: Player, base: float, peak: float, secs: float):
     """Locked to the thump: MA held at the top of the axis, power pulsing once per
     beat so each thump lands heavier. Slow, deliberate, unavoidable."""
-    await pl.ma(pl.ma_top)
+    await pl.ma(0)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         lvl = random.uniform(peak * 0.88, peak)
@@ -992,30 +963,30 @@ async def p_switchback(pl: Player, base: float, peak: float, secs: float):
     then drops into slow heavy beats before starting over."""
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
-        await pl.ma(0)
+        await pl.ma(100)
         lvl = base
         while lvl < peak and not pl.stop:
             await pl.hold(1.6, lvl, tick=0.1)
             lvl += (peak - base) / 5.0
-        await pl.ma(pl.ma_top)
+        await pl.ma(0)
         for _ in range(3):
             await pl.hold(0.5, min(pl.hardcap, peak), tick=0.05)
             await pl.hold(0.5, base * 0.6, tick=0.05)
-        await pl.ma(0)
+        await pl.ma(100)
         await pl.hold(0.5, base, tick=0.05)
 
 
 async def p_map(pl: Player, base: float, peak: float, secs: float):
-    """CALIBRATION: hold power flat at `base`, step MA from 0 up to the top of the
-    axis in 20 even steps. Report which steps feel good -- this is how the axis
-    gets mapped by FEEL, the only way it can be."""
+    """CALIBRATION: hold power flat at `base`, step MA from the FAST end to the SLOW
+    end in 20 even steps. Report which steps feel good -- this is how the axis gets
+    mapped by FEEL, the only way it can be."""
     steps = 20
-    await pl.ma(0)
+    await pl.ma(100)
     await pl.hold(1.0, base, tick=0.1)
     for i in range(steps):
         if pl.stop:
             return
-        v = int(pl.ma_top * i / (steps - 1))
+        v = round(100 - 100 * i / (steps - 1))
         await pl.ma(v)
         await pl.hold(secs / steps, base, tick=0.1)
         if i % 5 == 0:
@@ -1028,14 +999,14 @@ async def p_lift(pl: Player, base: float, peak: float, secs: float):
     the same."""
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
-        await pl.ma(0)
+        await pl.ma(100)
         await pl.hold(random.uniform(5, 9), base)
-        await pl.ma(pl.ma_top)
+        await pl.ma(0)
         comp = min(pl.hardcap, peak + 8)
         for _ in range(random.randint(1, 3)):
             await pl.hold(random.uniform(0.55, 1.1), comp, tick=0.05)
             await pl.hold(random.uniform(0.5, 0.9), base * 0.5, tick=0.05)
-        await pl.ma(0)
+        await pl.ma(100)
         await pl.hold(random.uniform(3, 6), base * 0.8)
 
 
@@ -1044,11 +1015,11 @@ async def p_dread(pl: Player, base: float, peak: float, secs: float):
     reward is rare enough that you start waiting for it."""
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
-        await pl.ma(0)
+        await pl.ma(100)
         await pl.hold(random.uniform(9, 17), max(4, base * 0.35))
-        await pl.ma(pl.ma_top)
-        await pl.hold(random.uniform(1.0, 1.8), min(pl.hardcap, peak + 8), tick=0.05)
         await pl.ma(0)
+        await pl.hold(random.uniform(1.0, 1.8), min(pl.hardcap, peak + 8), tick=0.05)
+        await pl.ma(100)
         await pl.hold(random.uniform(2, 4), base * 0.6)
 
 
@@ -1057,7 +1028,7 @@ async def p_pulse(pl: Player, base: float, peak: float, secs: float):
     chaotic than stutter. The rhythm drifts instead of repeating."""
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
-        await pl.ma(random.choice([1500, 2200, pl.ma_top, pl.ma_top]))
+        await pl.ma(random.choice([40, 12, 0, 0]))
         await pl.hold(random.uniform(0.25, 0.6), random.uniform(peak * 0.8, peak),
                       tick=0.05)
         await pl.hold(random.uniform(0.3, 0.9), random.uniform(base * 0.7, base * 1.1),
@@ -1065,13 +1036,13 @@ async def p_pulse(pl: Player, base: float, peak: float, secs: float):
 
 
 async def p_drift(pl: Player, base: float, peak: float, secs: float):
-    """Slow power swell (tide) while MA drifts from 1000 up to the top of the axis
-    and back — the character changes underneath you without the power ever
+    """Slow power swell (tide) while MA drifts from the buzzy end to the slow end of
+    the axis and back — the character changes underneath you without the power ever
     jumping."""
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         ph = (time.time() - t0) / 20.0 * 2 * math.pi
-        m = pl.ma_top * min(1.0, 1.0 + 0.6 * math.sin(ph))
+        m = (1.0 - min(1.0, 1.0 + 0.6 * math.sin(ph))) * 100
         await pl.ma(m)
         v = base + (peak - base) * (0.5 - 0.5 * math.cos(ph / 2.5))
         await pl.w(v)
@@ -1081,7 +1052,7 @@ async def p_drift(pl: Player, base: float, peak: float, secs: float):
 async def p_metronome(pl: Player, base: float, peak: float, secs: float):
     """Slow heavy beat (MA at the top of the axis), power surging on it, and the
     surge creeps UP over the run because slow beats deliver less average energy."""
-    await pl.ma(pl.ma_top)
+    await pl.ma(0)
     t0 = time.time()
     lvl = base
     period = 0.8
@@ -1096,26 +1067,26 @@ async def p_ration(pl: Player, base: float, peak: float, secs: float):
     long silence. You always know it's coming back — you never know when."""
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
-        await pl.ma(random.choice([2000, pl.ma_top, pl.ma_top]))
+        await pl.ma(random.choice([20, 0, 0]))
         for _ in range(random.randint(2, 5)):
             await pl.hold(random.uniform(0.4, 0.8), random.uniform(peak * 0.85, peak),
                           tick=0.05)
             await pl.hold(random.uniform(0.3, 0.7), base * 0.4, tick=0.05)
-        await pl.ma(0)
+        await pl.ma(100)
         await pl.hold(random.uniform(5, 9), max(3, base * 0.25), tick=0.1)
 
 
 async def p_creep(pl: Player, base: float, peak: float, secs: float):
-    """Frequency staircase: POWER HELD FLAT, MA walks up in small steps then
-    drops back. Only the character changes — an axis we've never isolated."""
+    """Frequency staircase: POWER HELD FLAT, MA walks toward the slow end in small
+    steps then drops back to the buzz. Only the character changes."""
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         for i in range(12):
             if pl.stop:
                 return
-            await pl.ma(min(500 + i * 400, pl.ma_top))
+            await pl.ma(max(80 - i * 16, 0))
             await pl.hold(1.8, (base + peak) / 2, tick=0.12)
-        await pl.ma(0)
+        await pl.ma(100)
 
 
 async def p_cooldown(pl: Player, base: float, peak: float, secs: float):
@@ -1124,26 +1095,26 @@ async def p_cooldown(pl: Player, base: float, peak: float, secs: float):
     there and hums. The cooldown is the reward, not the absence of one."""
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
-        await pl.ma(random.uniform(1200, 2500))
+        await pl.ma(random.uniform(0, 52))
         for _ in range(random.randint(4, 6)):
             await pl.hold(random.uniform(0.35, 0.7), random.uniform(peak * 0.85, peak),
                           tick=0.05)
             await pl.hold(random.uniform(0.25, 0.55), base * 0.5, tick=0.05)
-        await pl.ma(0)
+        await pl.ma(100)
         print(f"      COOLDOWN at {time.time()-t0:.0f}s", flush=True)
         await pl.hold(random.uniform(3.5, 5.5), base * 0.35, tick=0.1)
         await pl.hold(random.uniform(1.0, 2.0), 0, tick=0.1)
 
 
 async def p_buzzline(pl: Player, base: float, peak: float, secs: float):
-    """Held in the 0-2500 band: power climbs smoothly while MA wanders inside
-    the band every ~1.5 s. Busy, continuous, never silent."""
+    """Held in the fast half of the axis: power climbs smoothly while MA wanders
+    inside that band (0..64) every ~1.5 s. Busy, continuous, never silent."""
     t0 = time.time()
     t_next = 0.0
     while time.time() - t0 < secs and not pl.stop:
         el = time.time() - t0
         if el >= t_next:
-            await pl.ma(random.uniform(900, 2500))
+            await pl.ma(random.uniform(0, 64))
             t_next = el + 1.5
         v = base + (peak - base) * (0.5 - 0.5 * math.cos(el / 7.0 * 2 * math.pi))
         await pl.w(v)
@@ -1151,14 +1122,15 @@ async def p_buzzline(pl: Player, base: float, peak: float, secs: float):
 
 
 async def p_crawl(pl: Player, base: float, peak: float, secs: float):
-    """The honest redo of creep: power HELD FLAT, MA ping-pongs 0 -> 2500 -> 0
-    in 250-steps while power keeps getting re-sent after each change."""
+    """The honest redo of creep: power HELD FLAT, MA ping-pongs 100 -> 0 -> 100 (fast
+    end to slow end and back) in 10-steps, while power keeps getting re-sent after
+    each change."""
     hold_p = (base + peak) / 2
     t0 = time.time()
     step = 0
     direction = 1
     while time.time() - t0 < secs and not pl.stop:
-        await pl.ma(step * 250)
+        await pl.ma(100 - step * 10)
         await pl.hold(2.0, hold_p, tick=0.1)
         step += direction
         if step >= 10:
@@ -1170,7 +1142,7 @@ async def p_crawl(pl: Player, base: float, peak: float, secs: float):
 async def p_heavy(pl: Player, base: float, peak: float, secs: float):
     """Slow end done right: MA at the top of the axis, but power COMPENSATED hard
     (+18%) because the slow end delivers far less average energy than the buzzy end."""
-    await pl.ma(pl.ma_top)
+    await pl.ma(0)
     comp = min(pl.hardcap, peak + 18)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
@@ -1190,11 +1162,11 @@ async def p_sweep_drop(pl: Player, base: float, peak: float, secs: float):
         for i in range(steps + 1):
             if pl.stop:
                 return
-            await pl.ma(pl.ma_top * i / steps)
+            await pl.ma((1 - i / steps) * 100)
             await pl.w(base)
             await asyncio.sleep(0.3)
         await pl.hold(3.5, base, tick=0.1)          # sit at the top
-        await pl.ma(0)                              # THE DROP
+        await pl.ma(100)                              # THE DROP
         print(f"      DROP to 0 at {time.time()-t0:.0f}s", flush=True)
         await pl.hold(3.0, base * 0.85, tick=0.1)
 
@@ -1210,20 +1182,20 @@ async def p_sweep_hold_zero(pl: Player, base: float, peak: float, secs: float):
         u = 0.5 - 0.5 * math.cos(ph)
         u = u ** 0.55 * (1 - u) ** 0.45 / 0.5      # push toward the extremes
         u = max(0.0, min(1.0, u))
-        await pl.ma(pl.ma_top * u)
+        await pl.ma((1 - u) * 100)
         await pl.w(base)
         await asyncio.sleep(0.1)
 
 
 async def p_speed_sweep(pl: Player, base: float, peak: float, secs: float):
-    """SPEED SWEEP: power held flat, MA sine-sweeps 0 <-> ma_top continuously.
-    Same power the whole time — only the speed axis moves."""
+    """SPEED SWEEP: power held flat, MA sine-sweeps 100 <-> 0 continuously (fast end
+    to slow end). Same power the whole time — only the speed axis moves."""
     period = pl.sweep_period
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         el = time.time() - t0
         u = 0.5 - 0.5 * math.cos(el / period * 2 * math.pi)
-        await pl.ma(pl.ma_top * u)
+        await pl.ma((1 - u) * 100)
         await pl.w(base)
         await asyncio.sleep(0.1)
 
@@ -1236,7 +1208,7 @@ async def p_speed_step(pl: Player, base: float, peak: float, secs: float):
         for i in range(6):
             if pl.stop:
                 return
-            await pl.ma(pl.ma_top * i / 5.0)
+            await pl.ma((1 - i / 5.0) * 100)
             await pl.hold(2.2, base, tick=0.1)
 
 
@@ -1247,7 +1219,7 @@ async def p_lie(pl: Player, base: float, peak: float, secs: float):
     while time.time() - t0 < secs and not pl.stop:
         el = time.time() - t0
         u = min(1.0, el / (secs * 0.85))
-        await pl.ma(pl.ma_top * u)
+        await pl.ma((1 - u) * 100)
         await pl.w(peak - (peak - base) * u)
         await asyncio.sleep(0.1)
 
@@ -1261,15 +1233,15 @@ async def p_dual(pl: Player, base: float, peak: float, secs: float):
         el = time.time() - t0
         u = min(1.0, el / (secs * 0.85))
         stage = min(5, int(u * 5))
-        await pl.ma(pl.ma_top * u)
+        await pl.ma((1 - u) * 100)
         await pl.w(base + (peak - base) * (stage / 5.0))
         await asyncio.sleep(0.1)
 
 
 async def p_ascend(pl: Player, base: float, peak: float, secs: float):
-    """BOTH axes rising together: MA smooth 0 -> 2500 while power ramps
-    base -> peak. Verdict source: crawl proved MA lifts the feel with power
-    held flat; this adds the power rise on top of it."""
+    """BOTH axes climbing together: MA slides 100 -> 0 (fast end to slow end) while
+    power ramps base -> peak. Verdict source: crawl proved MA lifts the feel with
+    power held flat; this adds the power rise on top of it."""
     ma_top = pl.ma_top
     t0 = time.time()
     rise = secs * 0.75
@@ -1277,14 +1249,14 @@ async def p_ascend(pl: Player, base: float, peak: float, secs: float):
         el = time.time() - t0
         u = min(1.0, el / rise)
         u = u * u * (3 - 2 * u)                      # smoothstep
-        await pl.ma(ma_top * u)
+        await pl.ma((1 - u) * 100)
         await pl.w(base + (peak - base) * u)
         await asyncio.sleep(0.1)
 
 
 async def p_swell(pl: Player, base: float, peak: float, secs: float):
-    """ascend, but it comes back down: MA 0->ma_top->0 and power base->peak->base.
-    A full breath in and out."""
+    """ascend, but it comes back down: MA 100 -> 0 -> 100 (fast, slow, fast) and
+    power base -> peak -> base. A full breath in and out."""
     ma_top = pl.ma_top
     t0 = time.time()
     up = secs * 0.45
@@ -1298,7 +1270,7 @@ async def p_swell(pl: Player, base: float, peak: float, secs: float):
         else:
             u = max(0.0, 1.0 - (el - up - secs * 0.1) / down)
         u = u * u * (3 - 2 * u)
-        await pl.ma(ma_top * u)
+        await pl.ma((1 - u) * 100)
         await pl.w(base + (peak - base) * u)
         await asyncio.sleep(0.1)
 
@@ -1318,7 +1290,7 @@ async def p_arc(pl: Player, base: float, peak: float, secs: float):
             s = time.time()
             while time.time() - s < period and not pl.stop:
                 u = 0.5 - 0.5 * math.cos((time.time() - s) / period * 2 * math.pi)
-                await pl.ma(pl.ma_top * u)
+                await pl.ma((1 - u) * 100)
                 await pl.w(base)
                 await asyncio.sleep(0.1)
         if pl.stop:
@@ -1327,11 +1299,11 @@ async def p_arc(pl: Player, base: float, peak: float, secs: float):
         for i in range(21):
             if pl.stop:
                 return
-            await pl.ma(pl.ma_top * i / 20.0)
+            await pl.ma((1 - i / 20.0) * 100)
             await pl.w(base)
             await asyncio.sleep(0.3)
         await pl.hold(3.0, base, tick=0.1)
-        await pl.ma(0)
+        await pl.ma(100)
         print(f"      DROP to 0 at {time.time()-t0:.0f}s", flush=True)
         await pl.hold(2.5, base * 0.92, tick=0.1)
         # --- 3. cooldown hum
@@ -1341,7 +1313,7 @@ async def p_arc(pl: Player, base: float, peak: float, secs: float):
         s = time.time()
         while time.time() - s < period and not pl.stop:
             u = 0.5 - 0.5 * math.cos((time.time() - s) / period * 2 * math.pi)
-            await pl.ma(pl.ma_top * u)
+            await pl.ma((1 - u) * 100)
             await pl.w(peak)
             await asyncio.sleep(0.1)
 
@@ -1356,7 +1328,7 @@ async def p_high_sweep(pl: Player, base: float, peak: float, secs: float):
         el = time.time() - t0
         su = 0.5 - 0.5 * math.cos(el / T * 2 * math.pi)
         pu = 0.5 - 0.5 * math.cos(el / T * 2 * math.pi + math.pi / 2)
-        await pl.ma(pl.ma_top * su)
+        await pl.ma((1 - su) * 100)
         await pl.w(base + (peak - base) * pu)
         await asyncio.sleep(0.1)
 
@@ -1364,7 +1336,7 @@ async def p_high_sweep(pl: Player, base: float, peak: float, secs: float):
 async def p_power_sweep(pl: Player, base: float, peak: float, secs: float):
     """POWER SWEEP — speed parked mid-dial so the power axis is isolated.
     Power glides base <-> peak slowly; nothing else moves."""
-    await pl.ma(pl.ma_top * 0.5)
+    await pl.ma(50)
     T = 20.0
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
@@ -1379,7 +1351,7 @@ async def p_pain_edge(pl: Player, base: float, peak: float, secs: float):
     Slow speed throughout; the power steps out of the window for a few seconds
     and comes back down. Above the window is the point."""
     t0 = time.time()
-    await pl.ma(pl.ma_top * 0.45)
+    await pl.ma(55)
     while time.time() - t0 < secs and not pl.stop:
         await pl.hold(random.uniform(6, 10), random.uniform(base, peak), tick=0.12)
         over = min(pl.hardcap, peak + random.uniform(6, 10))
@@ -1404,18 +1376,18 @@ async def p_power_sweep_rich(pl: Player, base: float, peak: float, secs: float):
             u = ph / 7.0
             u = u * u * (3 - 2 * u)
             v = base + (peak - base) * u
-            await pl.ma(pl.ma_top * (0.32 + 0.06 * math.sin(cyc / 3.0)))
+            await pl.ma((1 - (0.32 + 0.06 * math.sin(cyc / 3.0))) * 100)
         elif ph < 11.0:                               # dwell, speed climbs
             u = (ph - 7.0) / 4.0
             v = peak
-            await pl.ma(pl.ma_top * (0.32 + 0.32 * u))
+            await pl.ma((1 - (0.32 + 0.32 * u)) * 100)
         elif ph < 16.0:                               # fall, faster
             u = 1.0 - (ph - 11.0) / 5.0
             v = base + (peak - base) * u
-            await pl.ma(pl.ma_top * 0.64 * (1 - (ph - 11.0) / 5.0 * 0.4))
+            await pl.ma((1 - 0.64 * (1 - (ph - 11.0) / 5.0 * 0.4)) * 100)
         else:                                         # rest
             v = base * 1.03
-            await pl.ma(pl.ma_top * 0.2)
+            await pl.ma(80)
         await pl.w(v)
         await asyncio.sleep(0.08)
 
@@ -1440,7 +1412,7 @@ async def p_signature(pl: Player, base: float, peak: float, secs: float):
             s = time.time()
             while time.time() - s < T and not pl.stop and not pl.expired():
                 u = 0.5 - 0.5 * math.cos((time.time() - s) / T * 2 * math.pi)
-                await pl.ma(pl.ma_top * u)
+                await pl.ma((1 - u) * 100)
                 await pl.w(base)
                 await asyncio.sleep(0.1)
         if pl.stop:
@@ -1450,7 +1422,7 @@ async def p_signature(pl: Player, base: float, peak: float, secs: float):
         s = time.time()
         while time.time() - s < 20.0 and not pl.stop and not pl.expired():
             el = time.time() - s
-            await pl.ma(pl.ma_top * (0.5 - 0.5 * math.cos(el / 20.0 * 2 * math.pi)))
+            await pl.ma((1 - (0.5 - 0.5 * math.cos(el / 20.0 * 2 * math.pi))) * 100)
             await pl.w(base + (peak - base) *
                        (0.5 - 0.5 * math.cos(el / 20.0 * 2 * math.pi + math.pi / 2)))
             await asyncio.sleep(0.1)
@@ -1460,11 +1432,11 @@ async def p_signature(pl: Player, base: float, peak: float, secs: float):
         for i in range(21):
             if pl.stop:
                 return
-            await pl.ma(pl.ma_top * i / 20.0)
+            await pl.ma((1 - i / 20.0) * 100)
             await pl.w(base)
             await asyncio.sleep(0.3)
         await pl.hold(3.0, base, tick=0.1)
-        await pl.ma(0)
+        await pl.ma(100)
         print(f"      [3] HARD DROP to 0  ({time.time()-t0:.0f}s)", flush=True)
         # 4. beats on the landing
         for _ in range(2):
@@ -1482,7 +1454,7 @@ async def p_signature(pl: Player, base: float, peak: float, secs: float):
         s = time.time()
         while time.time() - s < T and not pl.stop and not pl.expired():
             u = 0.5 - 0.5 * math.cos((time.time() - s) / T * 2 * math.pi)
-            await pl.ma(pl.ma_top * u)
+            await pl.ma((1 - u) * 100)
             await pl.w(base)
             await asyncio.sleep(0.1)
 
@@ -1526,7 +1498,7 @@ async def p_mirror(pl: Player, base: float, peak: float, secs: float):
     intervals = _mirror_trace()
     hi = min(pl.hardcap, peak)
     lo = base * 0.25
-    await pl.ma(0)                         # fast carrier: the BEAT is the power
+    await pl.ma(100)                         # fast carrier: the BEAT is the power
                                            # envelope, not the MA axis
     t0 = time.time()
     p1 = secs * 0.30                       # mirror

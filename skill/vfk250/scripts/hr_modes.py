@@ -60,13 +60,14 @@ def log(msg: str) -> None:
     print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
 
 
-def _box_ma(box_ma: float) -> float:
-    """Clamp a box MA to the range the box's own axis has (1..99; 99 = FAST).
+def _ma_band(value: float) -> float:
+    """Clamp an MA to the range this game stays inside (1..99; 99 = FAST).
 
-    No conversion to the driver's axis happens here: the driver owns that mapping,
-    because the engine-axis apex depends on which --frequency launched the run.
+    Deliberately not 0 or 100: the ends are for deliberate, stated choices, and a
+    game chasing a heart rate should not quietly take the character to either stop.
+    No conversion happens here -- it is the box's own axis, sent as-is.
     """
-    return max(MA_MIN, min(MA_MAX, box_ma))
+    return max(MA_MIN, min(MA_MAX, value))
 
 
 def send(pw: float | None = None, ma: float | None = None, cap: float = 0.0) -> bool:
@@ -76,8 +77,7 @@ def send(pw: float | None = None, ma: float | None = None, cap: float = 0.0) -> 
         msg = k250_control.send("level", level=round(max(0.0, min(cap, pw)), 1), channel=0)
         ok = k250_control.wait_ack(msg["seq"], ACK_TIMEOUT) is not None and ok
     if ma is not None:
-        # The box's own number; the driver converts it with ITS apex (see k250_control).
-        msg = k250_control.send("speed", box_ma=round(_box_ma(ma), 1))
+        msg = k250_control.send("speed", ma=round(_ma_band(ma), 1))
         ok = k250_control.wait_ack(msg["seq"], ACK_TIMEOUT) is not None and ok
     return ok
 

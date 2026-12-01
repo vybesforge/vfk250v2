@@ -131,7 +131,5 @@ python3 scripts/hr_modes.py <mode> --cap CAP --secs S                         # 
   back-to-back means the second clobbers the first. Send POWER every tick, CHARACTER only when it moved,
   and wait for each ack (`send()` returns False when nobody answers — prove a driver is listening first).
 - MA: the box's axis is **0..100 and a HIGHER MA is FASTER** (99 ≈ 4 beats/s, 1 ≈ 0.25/s).
-  The driver's own axis is 0..2500 but runs the OTHER way up (engine `0` = buzziest), so the
-  driver inverts: engine `0` → box `100`, engine `2500` → box `0`. Internal callers send
-  `box_ma` in box units and the driver converts; either way a higher box MA is a faster stroke.
-  Character only — it is not the level.
+  It is also the only axis — the games and the control channel send that number as-is, and the
+  driver neither scales nor flips it. Character only — it is not the level.

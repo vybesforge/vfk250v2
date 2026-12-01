@@ -48,8 +48,8 @@ over BLE and they are set by hand.
 
 ## Character, not level
 
-The second axis is `MA` (`k250_control.py speed N`, box **0..100**): a HIGHER MA
-is a FASTER, tighter stroke (99 ≈ 4 beats/s, 1 ≈ 0.25/s). It changes what the
+The character axis is `MA` (`k250_control.py speed N`, the box's own **0..100**):
+a HIGHER MA is a FASTER, tighter stroke (99 ≈ 4 beats/s, 1 ≈ 0.25/s). It changes what the
 wave is *made of*, not how strong it is -- `speed N` and `level N` are different
 axes, so do not read one as the other. A pattern normally sweeps MA; `speed N`
 locks it against the sweep. (the driver refuses any other firmware.)

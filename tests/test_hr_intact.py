@@ -85,8 +85,10 @@ def test_the_engine_half():
           hasattr(play, "_mirror_trace"))
     check("`hr_follow` is gone from the vocabulary",
           "hr_follow" not in play.PATTERNS)
-    check("the games send the BOX's MA, not a driver-axis number",
-          "box_ma=" in source("hr_modes.py") and "_speed_units" not in source("hr_modes.py"))
+    check("the games send the MA itself — one axis, no unit conversion anywhere",
+          'send("speed", ma=' in source("hr_modes.py")
+          and "box_ma" not in source("hr_modes.py")
+          and "ma_top" not in source("hr_modes.py"))
 
 
 def main():

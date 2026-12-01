@@ -32,11 +32,11 @@ Device → host: notifications echo each accepted write as a one-key JSON object
 | `PA` | — | **not writable** (the pattern is set by hand on the box) |
 
 This driver is **2.x only**: it refuses any firmware whose major is not 2, and it
-refuses outright when `FV` never arrives. The engine's own speed axis is `0..ma_top`
-(2500 by default; whatever the launch passed as `--frequency`), and `ma()` scales it
-onto the box's 0..100 **with the apex that launch used** — so an over-range MA clamps,
-and character pins at the top while power keeps moving. A caller can send `box_ma`
-(the box's own number) and the driver converts; it is the only component that can.
+refuses outright when `FV` never arrives. There is ONE speed axis and it is the box's own:
+`0..100`, `0` slow, `100` fast, sent as the number written. A value over the top clamps and
+character pins there while power keeps moving -- so a pattern that asks for `2500` just sits at
+the top, silently. That is the one failure this shape allows, which is why
+`tests/test_speed_axis.py` scans the engine for an over-scale literal.
 
 ## Channel semantics
 
@@ -52,31 +52,27 @@ and character pins at the top while power keeps moving. A caller can send `box_m
   part of read-all: request it with `{"CA": ""}` and read it from the reply.
 - `AC=n` is refused while channel n is unplugged.
 
-## The MA (character) direction — SETTLED: box `0` is SLOW, box `100` is FAST
+## The MA axis — one axis, the box's: `0` SLOW, `100` FAST
 
 Settled on the box 2026-12-01 (fw `2.00.09`), by the wearer at flat power: MA 0 is the slow
 end, MA 100 is the fast one. The same session had walked the axis by echo (25 / 50 / 75 / 100)
 and he named the feel at each step.
 
-The ENGINE's axis is the other way up: it is `0..ma_top` (2500; the launcher passes it as
-`--frequency`) with **0 at the buzziest end**. That is how every one of the 65 patterns is
-written and how the wearer's own notes read ("MA low = smooth and buzzy"). So `ma()` INVERTS
-on the way out:
+**There is no second axis and no conversion.** `PW` and `MA` are both the box's own `0..100`,
+and both are sent as the number written. For a while this project carried a `0..2500`
+"engine" axis that ran *0 = buzziest* — the opposite end from the box — so `ma()` had to
+invert every value on the way out to keep the patterns' gestures honest. That axis is gone:
+patterns now author `0..100` in the box's own direction, which deleted the scaling, the
+`--frequency` apex and the inversion together.
 
-| engine axis | box MA | feel |
-|---|---|---|
-| `0` | `100` | buzziest |
-| `1250` (midpoint) | `50` | mid — the one value where the inversion is invisible |
-| `ma_top` (2500) | `0` | slowest, heaviest |
+What that costs: nothing is left to get wrong silently, but a false step in the *other*
+direction is now impossible to catch in software — nothing rescales, so a pattern that asks
+for `2500` just clamps to the top and sits there. `tests/test_speed_axis.py` therefore asserts
+that no numeric literal in any MA call is over the axis, which is exactly how the old axis
+would try to come back.
 
-Anything past the apex clamps *before* the inversion, so an over-range value is simply the top.
-
-**The inversion is load-bearing, not a detail.** Without it every pattern's gesture runs
-backwards — a build that should tighten into a buzz would loosen into a thump — and it fails
-SILENTLY, because the box accepts whatever number arrives. `tests/test_speed_axis.py` guards
-both ends (`driver 0 → box 100`, `driver 2500 → box 0`) so a later change cannot quietly flip
-it. `k250_control.py speed N` takes BOX units and converts through the same inversion; the ack
-and the log carry both numbers (`SPEED -> 1250 locked (box MA 50)`).
+`k250_control.py speed N` sends the same number, and the ack echoes it back
+(`SPEED -> 50 locked`).
 
 ### Three names that collide: Pattern, Multi Adjust, Pulse Adjust
 

@@ -73,10 +73,6 @@ def main(argv=None):
     p.add_argument('--cap2', type=float, default=None, help='channel-2 ceiling (dual mode)')
     p.add_argument('--level2', type=float, default=None)
     p.add_argument('--pattern2', default=None)
-    # The engine's speed-axis top. 2500 is the driver's own default AND what the
-    # wearer's limits file caps frequency at -- one number, so nothing downstream
-    # has to care which path launched the run.
-    p.add_argument('--frequency', type=float, default=2500.0)
     p.add_argument('--slew', type=float, default=0.0)
     a = p.parse_args(argv)
 
@@ -136,7 +132,7 @@ def main(argv=None):
     cmd = [py, str(SCRIPTS / 'k250_play2.py'),
            a.pattern, '--base', str(ch1_base), '--peak', str(ch1_peak),
            '--secs', str(a.secs), '--hardcap', str(a.cap),
-           '--frequency', str(a.frequency), '--slew', str(a.slew)]
+           '--slew', str(a.slew)]
     if dual:
         cmd += ['--pattern2', a.pattern2,
                 '--base2', str(a.level2), '--peak2', str(a.level2),

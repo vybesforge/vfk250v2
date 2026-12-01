@@ -204,28 +204,27 @@ def test_nobody_listening():
 async def test_speed_lock():
     print("\nspeed: lock the character; a sweep can no longer re-write it")
     pl, box = new_player()
-    pl.ma_top = 2500.0
+    pl.ma_top = 100.0                      # the box's own axis, and now the only one
     task = asyncio.create_task(pl.watch_control())   # a driver must be listening
     await asyncio.sleep(0.3)
 
     pl._ma = None
     box.sent.clear()
-    await pl.ma(1000)
-    # engine 1000 of 2500 -> box MA 60 (the axes are INVERTED: engine 0 = box 100)
-    check("unlocked, the pattern's own value goes out (1000/2500 -> box MA 60)",
+    await pl.ma(60)
+    check("unlocked, the pattern's own value goes out as-is (60 -> box MA 60)",
           [o.get("MA") for o in box.sent if "MA" in o][-1] == "60", str(box.sent))
 
-    msg = control.send("speed", ma=4000)
+    msg = control.send("speed", ma=95)
     ack = await control.ack_wait(msg["seq"], 3.0)
     check("speed acknowledged", (ack or {}).get("state") == "speed", str(ack))
-    check("driver holds the lock", pl.ma_lock == 4000.0, str(pl.ma_lock))
+    check("driver holds the lock", pl.ma_lock == 95.0, str(pl.ma_lock))
 
     pl._ma = None
     box.sent.clear()
-    await pl.ma(500)                       # the pattern keeps sweeping...
+    await pl.ma(20)                        # the pattern keeps sweeping...
     vals = [o.get("MA") for o in box.sent if "MA" in o]
-    check("a sweep can no longer overwrite the lock (engine apex -> box MA 0, the slow end)",
-          vals and vals[-1] == "0", str(vals))
+    check("a sweep can no longer overwrite the lock (20 -> still 95)",
+          vals and vals[-1] == "95", str(vals))
 
     msg = control.send("speed", ma=-1)     # --auto
     ack = await control.ack_wait(msg["seq"], 3.0)
@@ -233,9 +232,9 @@ async def test_speed_lock():
 
     pl._ma = None
     box.sent.clear()
-    await pl.ma(500)
-    check("the wave drives character again (500/2500 -> box MA 80)",
-          [o.get("MA") for o in box.sent if "MA" in o][-1] == "80", str(box.sent))
+    await pl.ma(20)
+    check("the wave drives character again (20 -> box MA 20)",
+          [o.get("MA") for o in box.sent if "MA" in o][-1] == "20", str(box.sent))
 
     task.cancel()
     try:

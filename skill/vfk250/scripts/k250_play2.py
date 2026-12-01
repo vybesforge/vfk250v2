@@ -24,7 +24,7 @@ construction:
 Usage:
   k250_play2.py PATTERN --base N --peak N --secs N --hardcap N \
       [--pattern2 P2 --base2 N --peak2 N --hardcap2 N] \
-      [--frequency F] [--slew S] [--sweep-period S] [--address AA:BB:..]
+      [--slew S] [--sweep-period S] [--address AA:BB:..]
 
 Without --pattern2 it behaves like a single-channel run on ch1.
 """
@@ -41,7 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from k250_codec import READ_ALL
 from k250_ble import K250, find
 import k250_play as kp
-from k250_play import PATTERNS, MA_BOX_APEX, PA_WRITABLE, _major, log, pct
+from k250_play import PATTERNS, PA_WRITABLE, _major, log, pct
 
 
 class DualPlayer(kp.Player):
@@ -80,12 +80,13 @@ class DualPlayer(kp.Player):
             await self.k.send({"PW": v})
 
     async def ma_ch(self, ch: int, value: float):
-        """Set frequency on ONE channel, same atomicity and keepalive as PW."""
+        """Set the CHARACTER axis on ONE channel, same atomicity and keepalive as PW.
+
+        The value IS the box's own MA (0 slow .. 100 fast) -- no conversion.
+        """
         if self.ma_lock is not None:          # `speed N` wins over the pattern
             value = self.ma_lock
-        num = max(0.0, min(value, self.ma_top))
-        num = round(num * MA_BOX_APEX / (self.ma_top or 1.0))
-        v = str(int(num))
+        v = str(int(max(0.0, min(value, self.ma_top))))
         async with self._lock:
             now = time.time()
             last = self._ma_sent.get(ch)
@@ -273,7 +274,6 @@ async def main() -> int:
     ap.add_argument("--peak2", type=float, default=None, help="default: --base2")
     ap.add_argument("--hardcap2", type=float, default=30.0,
                     help="channel-2 ceiling (percent), from the page")
-    ap.add_argument("--frequency", type=float, default=2000.0)
     ap.add_argument("--slew", type=float, default=0.0)
     ap.add_argument("--sweep-period", type=float, default=8.0)
     ap.add_argument("--address", default=None)
@@ -346,11 +346,10 @@ async def main() -> int:
             return 1
 
         pl = DualPlayer(k, a.hardcap, a.hardcap2)
-        pl.ma_top = a.frequency
         pl.sweep_period = a.sweep_period
         pl.max_rate = a.slew
-        log(f"axes    : firmware {_fv} — box MA 0..{MA_BOX_APEX:g}, SLOW at 0 (engine axis "
-            f"0..{pl.ma_top:g}, inverted), PW = the percent itself, PA refused by the box")
+        log(f"axes    : firmware {_fv} — PW and MA are both the box's own 0..100 "
+            f"(MA 0 = slow, 100 = fast), PA refused by the box")
 
         # ---- channel detection: ask for CA (authoritative), refuse rather than guess ----
         # CA is NOT part of read-all; it must be requested explicitly (same move

@@ -22,8 +22,8 @@ python3 scripts/run_block.py --cap 15 --level 12 --secs 30 --pattern flat
 Then read the log it prints, WHOLE (it is compact):
 
 - `found <addr> Kx250-4S` — discovery worked.
-- `axes    : firmware 2.00.09--v2.00.09 — box MA 0..100, SLOW at 0 (engine axis 0..2500,
-  inverted), PW = the percent itself, PA refused by the box` — the one axis line, no table.
+- `axes    : firmware 2.00.09--v2.00.09 — PW and MA are both the box's own 0..100
+  (MA 0 = slow, 100 = fast), PA refused by the box` — the one axis line, no table.
 - `live channels: [1]`
 - `PLAY flat base=12.0% peak=12.0% secs=30.0 (ch1)`
 - `STATE: {"PW": 12}` — the box echoing the level.
@@ -83,8 +83,8 @@ python3 scripts/hr_modes.py mirror --cap 20 --secs 60                         # 
 ```
 
 - `hr_link.py --check` reports the link and names any stray holder.
-- `hr_modes` prints its `effective:` bands, and a beat per heartbeat. It sends the box's MA
-  as `box_ma` now, so nothing in the games does scaling arithmetic.
+- `hr_modes` prints its `effective:` bands, and a beat per heartbeat. It sends the MA itself
+  -- one axis, so there is no arithmetic left for the games to do.
 - Run `python3 tests/test_hr_intact.py` — it pins all of this by name so it cannot vanish
   quietly.
 

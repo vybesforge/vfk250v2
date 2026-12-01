@@ -1,30 +1,40 @@
 #!/usr/bin/env python3
-"""The `speed` axis: one unit, one range, one direction.
+"""The MA axis: ONE unit, one range, one direction — the box's own.
 
-Two things the docs got wrong at once, and both trip a small model:
+This file has been rewritten twice, and the history is the lesson.
 
-  * the CLI advertised the axis as `0..10000` while the driver's own apex is
-    `ma_top` = 2500. Everything above 2500 was accepted and then clamped by the
-    driver, so `speed 8000` silently pinned the box at its top MA of 100 --
-    "I sent 80% and the log says 100".
-  * the prose stated a direction as fact while the box's direction is unresolved.
+It started guarding a translation: the CLI spoke the box's `0..100` and the driver spoke
+its own `0..2500` "engine" axis, so something had to convert, and the conversion was
+wrong in three ways at once (a hardcoded `x25`, a receiver that rescaled again, a clamp
+that pinned the box at 100 for anything over 8000). Then it guarded an INVERSION: the
+engine's axis ran 0 = buzziest while the box's runs 0 = slowest, so `ma()` flipped every
+value on the way out. That flip was correct, but it existed only to reconcile two axes.
 
-So this guards the contract:
-  * the CLI takes the BOX's MA, 0..100, and converts to the driver axis (x25);
+There is one axis now. MA is the box's own number, 0 = slowest, 100 = fastest, and it is
+sent as written. So this file guards the ABSENCE of a conversion:
+
+  * `speed N` takes the box's MA, 0..100, and sends it unchanged;
   * anything outside that range is REFUSED before a message is written;
-  * the mapping is INVERTED and stays that way: engine 0 -> box MA 100 (buzziest) and
-    engine ma_top -> box MA 0 (slowest). Direction settled on the box 2026-12-01.
+  * `ma()` clamps to the top and sends the value; nothing is scaled, nothing is flipped;
+  * no numeric literal anywhere in the engine's MA calls is an engine-scale number --
+    a `pl.ma(2500)` sneaking back in is how the old second axis would return.
+
+The direction itself is not provable in software: it was settled by FEEL on the box
+(2026-12-01, wearer, flat power). `docs/ON-THE-BOX.md` step 4 is the check that catches a
+lost direction, and it needs the pads.
 
 No radio, no box.
 
 Run: python3 tests/test_speed_axis.py
 """
 import os
+import re
 import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "skill", "vfk250", "scripts"))
+SCRIPTS = os.path.join(ROOT, "skill", "vfk250", "scripts")
+sys.path.insert(0, SCRIPTS)
 
 # Point the runtime dir at a scratch dir BEFORE importing, so this test can never
 # touch a live session's control channel.
@@ -64,7 +74,7 @@ class FakeBox:
 
 # --------------------------------------------------------------- the CLI units
 def test_cli_speaks_the_box_axis():
-    print("\nCLI: `speed N` is the BOX's MA (0..100), converted once, at the edge")
+    print("\nCLI: `speed N` is the box's MA (0..100) and is sent unchanged")
 
     seen = {}
 
@@ -76,26 +86,21 @@ def test_cli_speaks_the_box_axis():
     control.send = fake_send
     control.wait_ack = lambda seq, timeout: {"state": "speed", "pid": 1, "seq": seq}
     try:
-        rc = control.main(["speed", "80", "--quiet"])
-        check("`speed 80` is accepted", rc == 0, f"rc={rc}")
-        check("the CLI sends the BOX's MA, not a driver-axis value",
-              seen.get("kw", {}).get("box_ma") == 80.0 and
-              seen.get("kw", {}).get("ma") is None, str(seen))
-
-        seen.clear()
-        rc = control.main(["speed", "0", "--quiet"])
-        check("`speed 0` is accepted (slowest, still a value)", rc == 0, f"rc={rc}")
-        check("box MA 0 is sent as 0", seen.get("kw", {}).get("box_ma") == 0.0, str(seen))
+        for val, want in (("80", 80.0), ("0", 0.0), ("100", 100.0), ("37", 37.0)):
+            seen.clear()
+            rc = control.main(["speed", val, "--quiet"])
+            check(f"`speed {val}` is accepted", rc == 0, f"rc={rc}")
+            check(f"`speed {val}` goes out as {want:g}, unaltered",
+                  seen.get("kw", {}).get("ma") == want, str(seen))
 
         seen.clear()
         rc = control.main(["speed", "--auto", "--quiet"])
         check("`speed --auto` releases the lock", rc == 0, f"rc={rc}")
         check("--auto sends the driver's -1 sentinel",
-              seen.get("kw", {}).get("ma") == -1.0 and
-              seen.get("kw", {}).get("box_ma") is None, str(seen))
+              seen.get("kw", {}).get("ma") == -1.0, str(seen))
 
-        # The whole point: the value that used to saturate the box is REFUSED.
-        for bad in ("8000", "101", "-1", "2500"):
+        # The values that used to saturate the box are REFUSED, not clamped.
+        for bad in ("8000", "2500", "101", "-1"):
             seen.clear()
             rc = control.main(["speed", bad, "--quiet"])
             check(f"`speed {bad}` is REFUSED, not clamped",
@@ -105,77 +110,67 @@ def test_cli_speaks_the_box_axis():
 
 
 # ------------------------------------------------------------ the driver side
-async def test_driver_mapping():
-    print("\ndriver: the axis is inverted, and nothing goes past the apex")
+async def test_driver_sends_it_as_written():
+    print("\ndriver: the value is the box's, and it goes out as written")
     box = FakeBox()
     pl = play.Player(box, 100.0)
     pl.channels = [0]
     pl.deadline = None
-    pl.ma_top = 2500.0
 
-    # THE property that must never flip: the engine's 0 is the box's fastest end.
-    await pl.ma(0)
-    check("driver 0 (buzziest) -> box MA 100 (fast end)",
-          box.ma_writes[-1] == "100", str(box.ma_writes))
-
-    await pl.ma(2500)
-    check("driver 2500 (top of the engine axis) -> box MA 0 (SLOW end)",
-          box.ma_writes[-1] == "0", str(box.ma_writes))
-
-    await pl.ma(2000)
-    check("driver 2000 -> box MA 20 (1/5 back from the fast end)",
-          box.ma_writes[-1] == "20", str(box.ma_writes))
+    for v, want in ((0, "0"), (37, "37"), (100, "100")):
+        await pl.ma(v)
+        check(f"ma({v}) -> box MA {want}", box.ma_writes[-1] == want, str(box.ma_writes))
 
     await pl.ma(4000)
-    check("driver 4000 (past the apex) clamps to box MA 0, never wraps or errors",
-          box.ma_writes[-1] == "0", str(box.ma_writes))
+    check("ma(4000) clamps to the box's top (100), never wraps or errors",
+          box.ma_writes[-1] == "100", str(box.ma_writes))
 
-    # and the midpoint is the one place the inversion cannot be seen
-    await pl.ma(1250)
-    check("the midpoint 1250 of 2500 stays box MA 50 either way",
-          box.ma_writes[-1] == "50", str(box.ma_writes))
+    await pl.ma(-5)
+    check("ma(-5) clamps to 0", box.ma_writes[-1] == "0", str(box.ma_writes))
 
 
-# ------------------------------------- the conversion follows the DRIVER's apex
-async def test_driver_converts_box_ma():
-    print("\nthe driver converts box MA with the apex IT was launched with")
-    # box -> engine -> back to box must be a round trip, at any apex
-    for apex, label in ((2500.0, "the driver's own default"), (2000.0, "run_block's --frequency")):
-        box = FakeBox()
-        pl = play.Player(box, 100.0)
-        pl.channels = [0]
-        pl.deadline = None
-        pl.ma_top = apex
-        await pl._apply_control({"seq": 1, "cmd": "speed", "box_ma": 50}, "speed")
-        check(f"box MA 50 -> box write 50 with ma_top {apex:g} ({label})",
-              box.ma_writes and box.ma_writes[-1] == "50", str(box.ma_writes))
-
-    # an internal caller can still speak the driver's axis directly
+# ------------------------------------------------- the control message, too
+async def test_the_message_is_the_number():
+    print("\nthe control channel carries the same number (no box_ma, no conversion)")
     box = FakeBox()
     pl = play.Player(box, 100.0)
     pl.channels = [0]
     pl.deadline = None
-    pl.ma_top = 2000.0
-    await pl._apply_control({"seq": 2, "cmd": "speed", "ma": 1000.0}, "speed")
-    check("driver-axis 1000 of 2000 is still box MA 50",
-          box.ma_writes and box.ma_writes[-1] == "50", str(box.ma_writes))
+    await pl._apply_control({"seq": 1, "cmd": "speed", "ma": 50}, "speed")
+    check("speed ma=50 -> box write 50", box.ma_writes and box.ma_writes[-1] == "50",
+          str(box.ma_writes))
+    check("the lock holds the same number", pl.ma_lock == 50.0, str(pl.ma_lock))
 
-    # the ends, through the box_ma path, at a non-default apex
-    for bx, want in ((0, "0"), (100, "100")):
-        box = FakeBox()
-        pl = play.Player(box, 100.0)
-        pl.channels = [0]
-        pl.deadline = None
-        pl.ma_top = 2000.0
-        await pl._apply_control({"seq": 3, "cmd": "speed", "box_ma": bx}, "speed")
-        check(f"box MA {bx} survives the round trip at ma_top 2000",
-              box.ma_writes and box.ma_writes[-1] == want, str(box.ma_writes))
+
+# ------------------------------------------------------ the axis has no twin
+def test_there_is_no_second_axis():
+    print("\nthere is no second axis: no apex, no scaling, no inversion")
+    check("the axis tops out at 100", play.Player(None, 100.0).ma_top == 100.0)
+    check("MA_BOX_APEX is gone (it was the box's copy of our own axis)",
+          not hasattr(play, "MA_BOX_APEX"))
+
+    src = open(os.path.join(SCRIPTS, "k250_play.py"), encoding="utf-8").read()
+    # THE guard that matters: an engine-scale literal in an MA call is exactly how the
+    # 0..2500 axis would come back, and it would fail silently and feel wrong.
+    lits = [int(m.group(1)) for m in re.finditer(r"pl\.ma\((\d+)\)", src)]
+    lits += [float(m.group(1)) for m in re.finditer(r"pl\.ma\((\d+\.\d+)\)", src)]
+    lits += [int(m.group(1)) for m in re.finditer(r"_ma_glide\(pl, *(\d+)", src)]
+    over = sorted({v for v in lits if v > 100})
+    check(f"no MA literal in the engine is over the axis ({len(lits)} checked)",
+          not over, f"engine-scale values: {over}")
+
+    check("nothing in the tree still says box_ma",
+          not any("box_ma" in open(os.path.join(SCRIPTS, f), encoding="utf-8").read()
+                  for f in ("k250_play.py", "k250_play2.py", "k250_control.py",
+                            "hr_modes.py", "run_block.py")))
+    check("--frequency is gone from the launchers",
+          not any("--frequency" in open(os.path.join(SCRIPTS, f), encoding="utf-8").read()
+                  for f in ("k250_play2.py", "run_block.py")))
 
 
 # ------------------------------------------------------------------- firmware
 def test_v2_only():
     print("\nthe axes are constants now, because there is only one firmware")
-    check("the box's MA apex is 100", play.MA_BOX_APEX == 100.0)
     check("the box refuses PA writes", play.PA_WRITABLE is False)
     check("the per-firmware table is gone", not hasattr(play, "FW_AXES"))
     check("the per-firmware helpers are gone",
@@ -189,8 +184,9 @@ def test_v2_only():
 
 async def main():
     test_cli_speaks_the_box_axis()
-    await test_driver_mapping()
-    await test_driver_converts_box_ma()
+    await test_driver_sends_it_as_written()
+    await test_the_message_is_the_number()
+    test_there_is_no_second_axis()
     test_v2_only()
     print()
     if FAILS:

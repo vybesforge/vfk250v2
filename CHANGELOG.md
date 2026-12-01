@@ -1,5 +1,47 @@
 # Changelog
 
+## 3.0.0 — one MA axis: the box's own. The translation layer is gone.
+
+"The mapping" existed because this project carried a SECOND speed axis: its own `0..2500`
+"engine" axis, running `0` = buzziest, against the box's `0..100`, running `0` = slowest.
+Every release this session made that contradiction more expensive instead of deleting it --
+2.4.2 gave the conversion one owner, 2.7.0 inverted it correctly -- and the answer was that
+the conversion should not exist at all.
+
+MA is the box's number. `0` slowest, `100` fastest, sent as written. So the scaling, the
+`--frequency` apex, the `MA_BOX_APEX` twin and the inversion are all gone, and the patterns
+author `0..100` in the box's own direction.
+
+- `ma()` is now a clamp and a send. Nothing converts, nothing flips.
+- 80 `pl.ma(...)` sites and 12 `_ma_glide(...)` endpoints rewritten.
+- `box_ma` is gone from the vocabulary: `speed N` and the HR games send `ma`.
+- `--frequency` is gone from both launchers -- it was the second axis's apex, exposed as a flag.
+
+**Proving a 65-pattern refactor is a no-op rather than believing it.** `tools/ma_stream_diff.py`
+records every pattern's MA stream as the box sees it (fake clock, fixed seed, no radio),
+before and after. Result: **57 patterns byte-identical, 8 different, 0 unexplained.** All
+eight fall into two classes, each checked rather than waved through:
+
+- **six glides** (`bounce`, `compress`, `engulf`, `milker`, `ripple`, `thrust`) now take the
+  seconds they were written with. Their endpoints were past the old apex (`5500`, `6000`,
+  `9000`), so the old glide saturated within a fraction of its duration and then sat at the
+  end for the rest: same start, same end, the clamp had been hiding the author's intent.
+- **two RNG sites** (`buzzline`, `cooldown`) draw the same random numbers and land in the same
+  band, **mirrored about its midpoint** -- verified as exact mirrors, i.e. distributionally
+  identical, read from the other end of the axis.
+
+It also caught two real bugs the sweep of `pl.ma(...)` had missed: the `_ma_glide` callers
+handing it engine-scale endpoints, and `int()` truncating where the old path rounded (which
+shifted every ramp by up to a unit).
+
+`tests/test_speed_axis.py` is rewritten a third time. It now guards the ABSENCE of the
+conversion: `speed N` goes out unaltered, out-of-range is refused, `ma()` clamps, `MA_BOX_APEX`
+and `--frequency` and `box_ma` are all *gone* -- and no numeric literal in any MA call is over
+the axis, which is precisely how the old axis would try to come back.
+
+Docs swept: SKILL.md, protocol.md, patterns.md, hr-play.md and ON-THE-BOX.md all now state one
+axis, with the mapping table deleted rather than updated.
+
 ## 2.7.0 — MA was inverted: the axis now runs the way the box does
 
 Settled on the box 2026-12-01 (fw `2.00.09`), by the wearer at flat power: **box MA `0` is the

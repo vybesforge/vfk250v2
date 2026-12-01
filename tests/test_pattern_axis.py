@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Every pattern's MA request has to land INSIDE the axis the box actually has.
 
-The engine's speed axis is 0..`ma_top` (2500 by default; the launcher passes it as
+The MA axis is the box's own, 0..`ma_top` (100 -- there is no second axis any more), so
 `--frequency`). It is the axis the whole pattern vocabulary is written against, with 0 at
 the buzziest end and the top the slow, heavy one.
 
@@ -51,7 +51,7 @@ def check(name, cond, detail=""):
 
 # ------------------------------------------------------- the default axis top
 AXIS = play.Player(None, 100.0).ma_top      # the documented default apex
-check("the engine axis tops out at 2500 by default", AXIS == 2500.0, str(AXIS))
+check("the MA axis tops out at 100 by default (the box's own)", AXIS == 100.0, str(AXIS))
 
 
 # ------------------------------------------------------------- static: source
