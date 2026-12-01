@@ -71,7 +71,8 @@ def _write_json(path: str, obj: dict) -> None:
 
 
 def send(cmd: str, level: float | None = None, channel: int | None = None,
-         ma: float | None = None, name: str | None = None) -> dict:
+         ma: float | None = None, name: str | None = None,
+         box_ma: float | None = None) -> dict:
     """Post one command to the running driver. Returns the message actually written."""
     seq = 0
     cur = read_control()
@@ -83,7 +84,9 @@ def send(cmd: str, level: float | None = None, channel: int | None = None,
     if channel is not None:
         msg["channel"] = channel
     if ma is not None:
-        msg["ma"] = ma
+        msg["ma"] = ma                  # the DRIVER's own axis (internal callers)
+    if box_ma is not None:
+        msg["box_ma"] = box_ma          # the BOX's axis, 0..100 -- the driver converts
     if name is not None:
         msg["name"] = name
     _write_json(control_path(), msg)
@@ -185,7 +188,7 @@ def main(argv=None) -> int:
             print(f"{what} needs a number, got {a.n!r}", file=sys.stderr)
             raise SystemExit(2)
 
-    level = ma = None
+    level = ma = box_ma = None
     if cmd == "level":
         if a.n is None:
             print("level needs a number: k250_control.py level 30", file=sys.stderr)
@@ -200,6 +203,7 @@ def main(argv=None) -> int:
     if cmd == "speed":
         if a.auto:
             ma = -1.0                       # the driver's "release the lock" signal
+            box_ma = None
         elif a.n is None:
             print("speed needs a value: the box's MA, 0..100 (a HIGHER MA = a FASTER, "
                   "tighter stroke; 0 = the slowest thump) or --auto",
@@ -211,13 +215,13 @@ def main(argv=None) -> int:
                 print(f"speed {box_ma:g} is not an MA value between 0 and 100",
                       file=sys.stderr)
                 return 2
-            # Speak the BOX's axis, not the driver's. The driver's internal speed
-            # axis is 0..2500 and ma() maps it onto the box's 0..100 (value/25), so a
-            # driver-unit value read as "0..10000" saturates the box at its top --
-            # `speed 8000` used to be accepted and silently pinned MA at 100. Taking
-            # the box number here makes the value you type the value on the box (and
-            # the value in the run log's MA echo). Convert here, once.
-            ma = box_ma * 25.0
+            # Speak the BOX's axis (0..100) and send it AS the box's axis. The driver
+            # owns the mapping, because only the driver knows the top of its own axis
+            # (the launcher's --frequency: 2000 on the run_block path, 2500 otherwise).
+            # Converting here needed a hardcoded factor, and a hardcoded factor is
+            # wrong on any launch that used a different --frequency -- `speed 50` used
+            # to land on box MA 62. One owner, one conversion, no arithmetic here.
+            ma = None
 
     if cmd == "pattern":
         if a.list:
@@ -233,7 +237,7 @@ def main(argv=None) -> int:
             return 2
 
     msg = send(cmd, level=level, channel=a.channel - 1 if cmd == "level" else None,
-               ma=ma, name=a.n if cmd == "pattern" else None)
+               ma=ma, name=a.n if cmd == "pattern" else None, box_ma=box_ma)
     got = wait_ack(msg["seq"], a.timeout)
     if got is None:
         # NOT a failure of the box — nothing was ever driven. Say what it means.

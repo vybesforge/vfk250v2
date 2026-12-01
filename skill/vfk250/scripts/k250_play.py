@@ -416,14 +416,29 @@ class Player:
             control.ack(msg, "level",
                         {"level": self.level_now[ch], "channel": ch + 1})
             log(f"LEVEL -> {self.level_now[ch]:g}% on ch{ch + 1}")
-        elif cmd == "speed" and msg.get("ma") is not None:
-            v = float(msg["ma"])
+        elif cmd == "speed" and (msg.get("ma") is not None
+                                 or msg.get("box_ma") is not None):
+            if msg.get("box_ma") is not None:
+                # The caller spoke the BOX's own axis (0..100). The conversion belongs
+                # HERE: ma_top is whatever this driver was launched with (--frequency),
+                # so the driver is the only thing that can map it right. The CLI used to
+                # multiply by a hardcoded 25, which is only true when ma_top is 2500 --
+                # on the run_block path (2000) `speed 50` landed on box MA 62.
+                bx = max(0.0, min(float(msg["box_ma"]),
+                                 float(self.ma_out_max or 100.0)))
+                v = bx * (self.ma_top or 100.0) / float(self.ma_out_max or 100.0)
+            else:
+                v = float(msg["ma"])
             self.ma_lock = None if v < 0 else v
             self._ma = None                     # force the write out
             if self.ma_lock is not None:
                 await self.ma(self.ma_lock)
-            control.ack(msg, "speed", {"speed": self.ma_lock})
-            log("SPEED -> " + ("pattern (auto)" if v < 0 else f"{v:g} locked"))
+            bmax = float(self.ma_out_max or 100.0)
+            box_echo = (round(self.ma_lock * bmax / (self.ma_top or bmax))
+                        if self.ma_lock is not None else None)
+            control.ack(msg, "speed", {"speed": self.ma_lock, "box_ma": box_echo})
+            log("SPEED -> " + ("pattern (auto)" if v < 0
+                               else f"{v:g} locked (box MA {box_echo})"))
         elif cmd == "pattern" and msg.get("name"):
             name = str(msg["name"])
             if name in PATTERN_NAMES:

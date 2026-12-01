@@ -78,19 +78,21 @@ def test_cli_speaks_the_box_axis():
     try:
         rc = control.main(["speed", "80", "--quiet"])
         check("`speed 80` is accepted", rc == 0, f"rc={rc}")
-        check("box MA 80 -> driver axis 2000 (x25)",
-              seen.get("kw", {}).get("ma") == 2000.0, str(seen))
+        check("the CLI sends the BOX's MA, not a driver-axis value",
+              seen.get("kw", {}).get("box_ma") == 80.0 and
+              seen.get("kw", {}).get("ma") is None, str(seen))
 
         seen.clear()
         rc = control.main(["speed", "0", "--quiet"])
         check("`speed 0` is accepted (slowest, still a value)", rc == 0, f"rc={rc}")
-        check("box MA 0 -> driver 0", seen.get("kw", {}).get("ma") == 0.0, str(seen))
+        check("box MA 0 is sent as 0", seen.get("kw", {}).get("box_ma") == 0.0, str(seen))
 
         seen.clear()
         rc = control.main(["speed", "--auto", "--quiet"])
         check("`speed --auto` releases the lock", rc == 0, f"rc={rc}")
         check("--auto sends the driver's -1 sentinel",
-              seen.get("kw", {}).get("ma") == -1.0, str(seen))
+              seen.get("kw", {}).get("ma") == -1.0 and
+              seen.get("kw", {}).get("box_ma") is None, str(seen))
 
         # The whole point: the value that used to saturate the box is REFUSED.
         for bad in ("8000", "101", "-1", "2500"):
@@ -124,6 +126,33 @@ async def test_driver_mapping():
           box.ma_writes[-1] == "100", str(box.ma_writes))
 
 
+# ------------------------------------- the conversion follows the DRIVER's apex
+async def test_driver_converts_box_ma():
+    print("\nthe driver converts box MA with the apex IT was launched with")
+    for apex, label in ((2500.0, "the driver's own default"), (2000.0, "run_block's --frequency")):
+        box = FakeBox()
+        pl = play.Player(box, 100.0)
+        pl.channels = [0]
+        pl.deadline = None
+        pl.ma_top = apex
+        pl.ma_out_max = 100.0
+        pl.pw_scale = 1.0
+        await pl._apply_control({"seq": 1, "cmd": "speed", "box_ma": 50}, "speed")
+        check(f"box MA 50 -> box write 50 with ma_top {apex:g} ({label})",
+              box.ma_writes and box.ma_writes[-1] == "50", str(box.ma_writes))
+
+    # an internal caller can still speak the driver's axis directly
+    box = FakeBox()
+    pl = play.Player(box, 100.0)
+    pl.channels = [0]
+    pl.deadline = None
+    pl.ma_top = 2000.0
+    pl.ma_out_max = 100.0
+    await pl._apply_control({"seq": 2, "cmd": "speed", "ma": 1000.0}, "speed")
+    check("driver-axis 1000 of 2000 is still box MA 50",
+          box.ma_writes and box.ma_writes[-1] == "50", str(box.ma_writes))
+
+
 # ------------------------------------------------------------------- firmware
 def test_v2_only():
     print("\nfirmware table: v2 only, and the v1 axes are gone")
@@ -142,6 +171,7 @@ def test_v2_only():
 async def main():
     test_cli_speaks_the_box_axis()
     await test_driver_mapping()
+    await test_driver_converts_box_ma()
     test_v2_only()
     print()
     if FAILS:

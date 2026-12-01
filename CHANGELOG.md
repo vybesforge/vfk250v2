@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.4.2 — one owner for the MA mapping (the driver, not the CLI)
+
+2.4.0 made `speed N` speak the box's axis (0..100) and then did the conversion itself
+with a hardcoded x25. That factor is only right when the driver's own axis top is 2500,
+and `run_block` launches the driver with `--frequency 2000`. So on the block path
+`speed 50` landed on box MA 62 — and nothing in the output said so: the ack echoed the
+driver-axis value, the log echoed whatever the box answered, and the two looked like
+different things rather than one wrong one.
+
+Found live at the box, walking MA 25 / 50 / 75 with the wearer: 500, 1000 and 1500 all
+landed right by hand, and the arithmetic was mine to get wrong — which it did, once.
+
+- `k250_control.py speed N` sends the box's MA as `box_ma` and does no arithmetic.
+- the driver converts with ITS OWN apex (`ma_top`, from `--frequency`) — the only
+  component that knows it, so the only place the conversion can be right for every
+  launch.
+- the ack carries `speed` (driver axis) *and* `box_ma` (what the box was told), and the
+  log line prints both, so the two numbers cannot be mistaken for each other again.
+- internal callers (`hr_modes`) still send `ma` in driver units, unchanged.
+
+Box MA 50 is `speed 50` now, whatever the launch used.
+
 ## 2.4.1 — v1 out of the tree, and the patterns stop asking for numbers the box never had
 
 2.4.0 dropped v1 from the driver's axes. This drops it from everything else, and fixes
