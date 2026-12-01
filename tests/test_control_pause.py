@@ -66,9 +66,7 @@ class FakeBox:
 
 def new_player(channels=(0,)):
     box = FakeBox()
-    pl = play.Player(box, 85.0)
-    pl.pw_scale = 1.0                 # v2 units: percent as-is
-    pl.ma_out_max = None
+    pl = play.Player(box, 85.0)       # one axis: box MA 0..100, PW the percent
     pl.channels = list(channels)
     pl.deadline = None
     return pl, box
@@ -207,15 +205,15 @@ async def test_speed_lock():
     print("\nspeed: lock the character; a sweep can no longer re-write it")
     pl, box = new_player()
     pl.ma_top = 2500.0
-    pl.ma_out_max = None
     task = asyncio.create_task(pl.watch_control())   # a driver must be listening
     await asyncio.sleep(0.3)
 
     pl._ma = None
     box.sent.clear()
     await pl.ma(1000)
-    check("unlocked, the pattern's own value goes out",
-          [o.get("MA") for o in box.sent if "MA" in o][-1] == "1000", str(box.sent))
+    # driver axis 1000 of 2500 -> the box's own MA, 40
+    check("unlocked, the pattern's own value goes out (1000/2500 -> box MA 40)",
+          [o.get("MA") for o in box.sent if "MA" in o][-1] == "40", str(box.sent))
 
     msg = control.send("speed", ma=4000)
     ack = await control.ack_wait(msg["seq"], 3.0)
@@ -226,7 +224,8 @@ async def test_speed_lock():
     box.sent.clear()
     await pl.ma(500)                       # the pattern keeps sweeping...
     vals = [o.get("MA") for o in box.sent if "MA" in o]
-    check("a sweep can no longer overwrite the lock", vals and vals[-1] == "2500", str(vals))
+    check("a sweep can no longer overwrite the lock (apex -> box MA 100)",
+          vals and vals[-1] == "100", str(vals))
 
     msg = control.send("speed", ma=-1)     # --auto
     ack = await control.ack_wait(msg["seq"], 3.0)
@@ -235,8 +234,8 @@ async def test_speed_lock():
     pl._ma = None
     box.sent.clear()
     await pl.ma(500)
-    check("the wave drives character again",
-          [o.get("MA") for o in box.sent if "MA" in o][-1] == "500", str(box.sent))
+    check("the wave drives character again (500/2500 -> box MA 20)",
+          [o.get("MA") for o in box.sent if "MA" in o][-1] == "20", str(box.sent))
 
     task.cancel()
     try:

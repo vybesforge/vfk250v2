@@ -1,7 +1,7 @@
 ---
 name: vfk250
 description: "Use when driving a Kink K250-4S e-stim box over BLE — single or dual channel, with heart-rate monitoring and games."
-version: 2.4.3
+version: 2.5.0
 author: vybesforge
 license: Apache-2.0
 platforms: [linux, macos, windows]
@@ -73,7 +73,7 @@ python3 scripts/run_block.py --cap CAP --level LVL --secs SECS --pattern tide
 - Prints one JSON record `{pid, log, state: STARTING_NOT_VERIFIED, ...}` plus a LAUNCHED line. The launcher exiting is NOT the end of playback.
 - Read the log once: expect `PLAY <pattern> base=...%`, `PW` echoes while it runs, and at the end fresh `STATE: {"PW": 0}` lines with `all zeroed (ended)`. Only that fresh zero supports a "stopped/zero" claim.
 - **The log is compact.** Repeated identical `STATE:` lines collapse to one line plus `(previous repeated xN)`, so a five-minute run is ~200 tokens, not ~12,000. **Read it whole — do not `grep` around it.** A `PW: 0` always appears on a change, which is exactly what confirms a stop. `K250_STATE_RAW=1` restores one line per notification if you ever need the raw stream.
-- **Eight patterns are launchable** (the ones with a tuned envelope): `arc`, `compress`, `signature`, `speed_sweep`, `sweep_drop`, `swell`, `tease`, `tide`. The engine ships **66**; the full list is in `references/patterns.md`. To ask at runtime, cheapest first: `scripts/k250_control.py pattern --list`, or read `k250_codec.PATTERN_NAMES` (stdlib-only — the launcher pre-validates against it, so an unknown name is REFUSED before launch).
+- **Eight patterns are launchable** (the ones with a tuned envelope): `arc`, `compress`, `signature`, `speed_sweep`, `sweep_drop`, `swell`, `tease`, `tide`. The engine ships **65**; the full list is in `references/patterns.md`. To ask at runtime, cheapest first: `scripts/k250_control.py pattern --list`, or read `k250_codec.PATTERN_NAMES` (stdlib-only — the launcher pre-validates against it, so an unknown name is REFUSED before launch).
 - **Heart-rate play — FOUR steps, IN THIS ORDER** (why: `references/hr-play.md`):
   1. `run_block.py ...` — the **block FIRST** (its scan needs the adapter's discovery free).
   2. `hr_link.py` — **background it and leave it**; prints `STRAP LINKED` and holds the link
@@ -198,9 +198,9 @@ IDLE → safe to launch (or make one direct probe). BUSY/CONFLICT → report the
 - Plug status is **CA**, which must be requested explicitly (`{"CA": ""}`) — it is not in read-all. **PA slots lie**: verified live `CA=['Active','Active',...]` while `PA=['Rhythm',"UNPLUG'D",...]`.
 - **On v2 firmware the `PA` pattern NAME is unreadable too.** Every slot reports `Rhythm` no matter which pattern is actually selected on the box — verified 2026-11-20 on fw `2.00.09` (box set to another pattern by hand, `PA[0]` still `Rhythm`). So `PA` can confirm neither plug state nor the chosen pattern. Never treat a `Rhythm` reading as "the box is on Rhythm", and never use it to verify the wearer's selection — ask them.
 - **The MA (character) axis — one open question, and it must not be guessed.**
-  The ENGINE's axis is `0..ma_top` (2500, and capped by the wearer's `limits.json`),
+  The ENGINE's axis is `0..ma_top` (2500 — the launcher passes it as `--frequency`),
   and **0 is the buzziest end** while the top is the slow, heavy one. Every pattern
-  docstring, the wearer's own `limits.json` note and his scene notes all agree on that.
+  docstring, the wearer's old limits note and his own scene notes all agree on that.
   What the BOX's v2 axis does is **unresolved**: `hr_modes.py`, `k250_control.py`,
   `hr-play.md` and `test_hr_modes` assert that v2 flipped it (higher = faster), but
   nothing in this tree or in the backups records a measurement — the claim appeared

@@ -41,7 +41,7 @@ from hr_drive import resolve_addr   # the MAC pin: $K250_HR_ADDR or ~/.config/k2
 
 # Processes that own the BOX link (v2-only). Mirrors link_status.DRIVERS; hr_drive is absent
 # on purpose (it holds the strap, never the box).
-BOX_DRIVERS = ("k250_play2.py", "k250_play.py")
+BOX_DRIVERS = ("k250_play2.py",)
 PIDFILE = os.path.expanduser("~/.cache/k250/hr_link.pid")
 RETRY_EVERY = float(os.environ.get("K250_HR_RETRY", "8"))
 LINK_WAIT = float(os.environ.get("K250_HR_LINK_WAIT", "90"))

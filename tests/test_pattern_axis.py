@@ -89,9 +89,6 @@ async def probe(name, secs=0.6):
     box = FakeBox()
     pl = play.Player(box, 85.0)
     pl.ma_top = AXIS
-    pl.ma_out_max = 100.0               # the box's own v2 apex
-    pl.pw_scale = 1.0
-    pl.pa_writable = False
     pl.channels = [0]
     pl.deadline = None
     pl.level_ref[0] = 20.0
@@ -120,6 +117,25 @@ async def test_patterns_stay_inside():
               not got or max(got) <= 100, f"got max={max(got) if got else None}")
 
 
+def test_engine_is_a_library():
+    """One driver. The engine used to carry a second, single-channel entry point
+    AND a limits/session reader that only that entry point could reach — so on every
+    real path (run_block, the web app) nothing read the limits file at all."""
+    print("\nthe engine is a library, not a second driver")
+    src = open(os.path.join(SCRIPTS, "k250_play.py"), encoding="utf-8").read()
+    check("no module-level main()", "async def main(" not in src)
+    check("no __main__ block", '__main__' not in src)
+    for gone in ("FW_AXES", "UNKNOWN_AXES", "ma_out_max", "pw_scale", "pa_writable",
+                 "find_limits", "load_limits", "apply_limits", "session_reserve",
+                 "limits.json", "set_pattern", "read_state", "prepare_channels"):
+        check(f"the engine no longer carries {gone}", gone not in src)
+    check("the one driver is still there",
+          os.path.isfile(os.path.join(SCRIPTS, "k250_play2.py")))
+    check("and it is what the launcher runs",
+          "k250_play2.py" in open(os.path.join(SCRIPTS, "run_block.py"),
+                                  encoding="utf-8").read())
+
+
 def test_v1_pattern_is_gone():
     print("\nthe v1-only HR pattern is gone from the vocabulary")
     check("hr_follow is not launchable", "hr_follow" not in play.PATTERNS)
@@ -132,6 +148,7 @@ def test_v1_pattern_is_gone():
 async def main():
     test_no_v1_ma_literals()
     await test_patterns_stay_inside()
+    test_engine_is_a_library()
     test_v1_pattern_is_gone()
     print()
     if FAILS:

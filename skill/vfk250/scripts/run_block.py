@@ -73,7 +73,10 @@ def main(argv=None):
     p.add_argument('--cap2', type=float, default=None, help='channel-2 ceiling (dual mode)')
     p.add_argument('--level2', type=float, default=None)
     p.add_argument('--pattern2', default=None)
-    p.add_argument('--frequency', type=float, default=2000.0)
+    # The engine's speed-axis top. 2500 is the driver's own default AND what the
+    # wearer's limits file caps frequency at -- one number, so nothing downstream
+    # has to care which path launched the run.
+    p.add_argument('--frequency', type=float, default=2500.0)
     p.add_argument('--slew', type=float, default=0.0)
     a = p.parse_args(argv)
 

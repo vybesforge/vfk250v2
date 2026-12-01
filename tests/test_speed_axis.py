@@ -112,8 +112,6 @@ async def test_driver_mapping():
     pl.channels = [0]
     pl.deadline = None
     pl.ma_top = 2500.0
-    pl.ma_out_max = 100.0            # the box's own v2 apex
-    pl.pw_scale = 1.0
 
     await pl.ma(2500)
     check("driver 2500 -> box MA 100", box.ma_writes[-1] == "100", str(box.ma_writes))
@@ -135,8 +133,6 @@ async def test_driver_converts_box_ma():
         pl.channels = [0]
         pl.deadline = None
         pl.ma_top = apex
-        pl.ma_out_max = 100.0
-        pl.pw_scale = 1.0
         await pl._apply_control({"seq": 1, "cmd": "speed", "box_ma": 50}, "speed")
         check(f"box MA 50 -> box write 50 with ma_top {apex:g} ({label})",
               box.ma_writes and box.ma_writes[-1] == "50", str(box.ma_writes))
@@ -147,7 +143,6 @@ async def test_driver_converts_box_ma():
     pl.channels = [0]
     pl.deadline = None
     pl.ma_top = 2000.0
-    pl.ma_out_max = 100.0
     await pl._apply_control({"seq": 2, "cmd": "speed", "ma": 1000.0}, "speed")
     check("driver-axis 1000 of 2000 is still box MA 50",
           box.ma_writes and box.ma_writes[-1] == "50", str(box.ma_writes))
@@ -155,17 +150,17 @@ async def test_driver_converts_box_ma():
 
 # ------------------------------------------------------------------- firmware
 def test_v2_only():
-    print("\nfirmware table: v2 only, and the v1 axes are gone")
-    fv = "2.00.09--v2.00.09"
-    check("v2 MA apex is 100", play.ma_box_max_for(fv) == 100.0)
-    check("v2 PW scale is x1", play.pw_scale_for(fv) == 1.0)
-    check("v2 refuses PA writes", play.pa_writable_for(fv) is False)
-    check("the FW_AXES table has no v1 entry", "1" not in play.FW_AXES,
-          str(sorted(play.FW_AXES)))
-    check("a v1 box is no longer drivable (refused by main)",
-          play._major("1.00.05") not in play.FW_AXES)
-    check("the fail-safe default IS the v2 axes",
-          play.UNKNOWN_AXES == play.FW_AXES["2"], str(play.UNKNOWN_AXES))
+    print("\nthe axes are constants now, because there is only one firmware")
+    check("the box's MA apex is 100", play.MA_BOX_APEX == 100.0)
+    check("v2 refuses PA writes", play.PA_WRITABLE is False)
+    check("the per-firmware table is gone", not hasattr(play, "FW_AXES"))
+    check("the per-firmware helpers are gone",
+          not any(hasattr(play, n) for n in
+                  ("ma_box_max_for", "pw_scale_for", "pa_writable_for")))
+    check("a 2.x major is what this driver accepts",
+          play._major("2.00.09--v2.00.09") == "2")
+    check("a v1 box is refused", play._major("1.00.05") != "2")
+    check("a missing FV is refused too", play._major("") == "")
 
 
 async def main():

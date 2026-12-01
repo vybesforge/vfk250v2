@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""K250-4S Manual-mode pattern engine.
+"""K250-4S pattern engine — the LIBRARY, not a driver.
 
 In Manual mode the Power Multiplier (PW) is the only continuous control, so a
-"pattern" here is a time-series of PW values. MA (Multi Adjust) is the
-character / frequency axis; the Reverse Polarity Switch is box-only (not in the
-BLE protocol).
+"pattern" here is a time-series of PW values. MA (Multi Adjust) is the character
+axis; the Reverse Polarity Switch is box-only (not in the BLE protocol).
 
-VALUE SCALE: this tool speaks PERCENT, and v2 firmware takes the percent as-is.
-So --peak 30 sends PW=30.
+VALUE SCALE: percent, and v2 firmware takes the percent as-is. A 30 % run writes
+PW=30.
 
-Usage:
-  python k250_play.py <pattern> --base 18 --peak 26 --secs 30
-  patterns: tide stutter trap climb dice edge
+The ONLY thing that drives the box is `k250_play2.py` (one or two channels). It
+imports this module for the pattern vocabulary and the Player engine. There is no
+second entry point here, and no limits file: the ceiling is the caller's, for
+that session.
 
-Safety: every run ends with PW=0, SIGINT sends PW=0 immediately, and a hard
---hardcap (default 100%) refuses to write above it.
+Safety: every run ends with PW=0, and the caller's hardcap is what refuses to
+write above it.
 """
 import argparse
 import asyncio
@@ -39,9 +39,9 @@ def log(*a):
     print(f"[{time.time()-T0:6.1f}]", *a, flush=True)
 
 
-def pct(p: float, scale: float = 1.0) -> str:
-    """A percent, in the units the box wants. v2 takes the percent itself (x1)."""
-    return str(int(round(p * scale)))
+def pct(p: float) -> str:
+    """A percent, in the units the box wants. v2 takes the percent itself."""
+    return str(int(round(p)))
 
 
 class Player:
@@ -50,12 +50,9 @@ class Player:
         self.hardcap = hardcap
         self.stop = False
         self.last = None
-        self.ma_top = 2500.0          # apex of the DRIVER's speed axis; == box MA 100
-        self.ma_out_max: float | None = 100.0  # the box's own MA apex (v2); set from FV
-        self.pw_scale = 1.0           # percent -> box PW units (v2 takes the percent)
-        self.pa_writable = False      # v2 refuses the pattern write; skip the attempt
+        self.ma_top = 2500.0          # apex of the ENGINE's speed axis; == box MA 100
         self.sweep_period = 8.0       # seconds per full speed sweep
-        self.channels = [0]           # live channels (set by detect_channels)
+        self.channels = [0]           # live channels (the driver sets these)
         self._ch = None
         self.deadline = None          # absolute time the run must end by
         self.max_rate = 0.0           # max POWER change, percent per second (0 = unlimited)
@@ -63,11 +60,7 @@ class Player:
         self._last_t = None
         self.channel_window = 0.4     # seconds to hold one channel before rotating
         self._last_rotate = 0.0
-        self.channel_caps = {}        # {"1": {"power":50,"speed":2500,"sway":25}, ...}
-        # Set by --override-ceiling: the wearer's Manual level wins over the AI
-        # limits for the POWER of the channel it drives. Frequency and slew are
-        # not lifted (they are not levels), and non-override runs still clamp.
-        self.override_power = False
+        self.channel_caps = {}        # {"1": {"power":50,"frequency":2500}, ...}
         self._ch_last = {}            # per-channel slew state
         self._pw_sent = {}            # per-channel (value, timestamp) of the last PW write
         # PAUSED: power held at 0 on every live channel while the link and the
@@ -96,15 +89,9 @@ class Player:
         self.pw_refresh = float(os.environ.get("K250_PW_REFRESH", "2.0"))
 
     def cap_for(self, ch: int, kind: str, fallback):
-        """Per-channel limit, else the global one. `ch` is 0-based; limits.json
-        keys channels 1-4. Different channels are on different skin -- a cap that
-        is right for one placement is wrong for another.
-
-        One exception, and only one: with `override_power` set (the wearer asked
-        for `--override-ceiling`), a POWER cap does not apply -- the Manual level
-        wins for the channel it is driving. Frequency and slew caps still do."""
-        if kind == "power" and getattr(self, "override_power", False):
-            return fallback
+        """Per-channel cap, else the caller's. `ch` is 0-based; the caps are keyed
+        by 1-based channel. Different channels sit on different skin -- a cap that is
+        right for one placement is wrong for another."""
         c = (self.channel_caps or {}).get(str(ch + 1)) or {}
         v = c.get(kind)
         return fallback if v is None else v
@@ -128,30 +115,6 @@ class Player:
         self._ch_last[ch] = (p, now)
         return p
 
-    async def set_pattern(self, pa_list):
-        """Write `PA` — and invalidate everything the change makes untrue.
-
-        A PATTERN CHANGE ZEROES that channel's power AND frequency. So after one:
-
-        * drop the frequency cache (`_ma`), or `ma()` will skip re-sending and
-          leave the box sitting at 0 while the driver believes it is set;
-        * clear the per-channel slew accumulators, or the limiter thinks power is
-          still up at the old level and refuses to climb from zero.
-
-        Power itself recovers because this method drops the power-write cache, so
-        the next `w()` always sends it — the zeroing case is handled explicitly
-        rather than by re-sending power on every tick. Used by `prepare_channels()`
-        and by anything that changes the wave pattern mid-run."""
-        await self.k.send({"PA": pa_list})
-        self._ma = None
-        # The box is now at ZERO on every channel, so seed the slew state with
-        # zero rather than clearing it -- clearing lets the next write pass
-        # through unclamped, which would jump straight to the target and defeat
-        # the slew limit entirely.
-        self._ch_last = {ch: (0.0, time.time()) for ch in self.channels}
-        self._pw_sent = {}   # the box is at zero power now: force the next PW write
-        await asyncio.sleep(0.2)
-
     def _slew(self, p: float) -> float:
         """Limit how fast POWER may move, in percent per second.
 
@@ -173,70 +136,6 @@ class Player:
         self._last_p, self._last_t = p, now
         return p
 
-    async def read_state(self, key: str, timeout: float = 3.0):
-        """Ask the box for one key and wait for the reply. Returns None on timeout."""
-        self.k.last = None
-        await self.k.send({key: ""})
-        t0 = time.time()
-        while time.time() - t0 < timeout:
-            if self.k.last and key in self.k.last:
-                return self.k.last[key]
-            await asyncio.sleep(0.1)
-        return None
-
-    async def detect_channels(self):
-        """MULTI-CHANNEL DRIVING IS PULLED (2026-09-18). ALWAYS drive ch1 only.
-
-        A two-channel drive went wrong: channel 2 received far more than intended
-        while channel 1 was the tuned level — the waveform's base/peak frame was
-        channel 1's, but channel 2 sat on its own cap. Until the two-channel
-        behaviour is genuinely understood and re-derived, the engine MUST NOT
-        power a second channel. This override wins over CA regardless."""
-        self.channels = [0]
-        return self.channels
-
-    async def prepare_channels(self, pattern: str = "Manual"):
-        """Make every live channel drivable, and OURS, before we drive it.
-
-        Two verified reasons:
-
-        1. A channel whose pattern slot is blank REJECTS power outright -- the box
-           echoes `{"PW": 0}` no matter what you send. Channel 2 was exactly this:
-           CA said Active, PA said "      ", and every power write came back zero.
-        2. Operator note (2026-09-15): set every channel to **Manual** before driving it.
-           In a patterned mode the box is running its own generator and we're
-           writing power into that; in Manual there's no competing waveform, so
-           what we write is what happens. We own the pattern, not the box.
-
-        Returns the list of live channel indices."""
-        # MULTI-CHANNEL PULLED (2026-09-18): ALWAYS ch1. detect_channels() is the
-        # single source of truth; do not let the CA re-read below re-enable ch2.
-        self.channels = await self.detect_channels()
-        if not self.pa_writable:
-            # v2 refuses every PA write (see references/protocol.md in the skill). The
-            # read and the write here were both dead weight -- a round trip each, and a
-            # log line announcing a change that never happened. The pattern is the
-            # wearer's to set on the box; we shape what it runs.
-            print("   pattern   : this firmware refuses PA writes — the pattern is set on "
-                  "the box by hand (Stroke on 2.x, Intense as fallback); shaping what it runs",
-                  flush=True)
-            return self.channels
-        pa = await self.read_state("PA")
-        if not isinstance(pa, list):
-            return self.channels
-        fixed = list(pa)
-        changed = []
-        for i in self.channels:
-            if str(fixed[i]).strip() != pattern:
-                changed.append(i + 1)
-                fixed[i] = pattern
-        if changed:
-            await self.set_pattern(fixed)
-            print(f"   set channels {changed} to '{pattern}' "
-                  f"(blank = refuses power; patterned = the box's own generator "
-                  f"runs on top of ours)", flush=True)
-        return self.channels
-
     async def select(self, ch: int):
         if getattr(self, "_ch", None) == ch:
             return
@@ -249,7 +148,7 @@ class Player:
 
         The box HOLDS `PW` once set: no re-sending on a timer, and an `MA` write
         doesn't clear it. What DOES zero it is a **pattern change (`PA`)** — and
-        `set_pattern()` drops this cache to force the next write, so that case is
+        A pattern change drops this cache to force the next write, so that case is
         covered explicitly rather than by brute force.
 
         Sending it unconditionally was insurance against a "dropped write" that
@@ -302,7 +201,7 @@ class Player:
         # never read back: if something we don't know about ever zeroes it, the
         # pattern self-heals within the keepalive rather than running silent.
         # K250_PW_REFRESH=0 restores the old write-every-tick behaviour.
-        v = pct(p, self.pw_scale)
+        v = pct(p)
         now = time.time()
         last = self._pw_sent.get(ch)
         if last is not None and last[0] == v and (now - last[1]) < self.pw_refresh:
@@ -424,17 +323,15 @@ class Player:
                 # so the driver is the only thing that can map it right. The CLI used to
                 # multiply by a hardcoded 25, which is only true when ma_top is 2500 --
                 # on the run_block path (2000) `speed 50` landed on box MA 62.
-                bx = max(0.0, min(float(msg["box_ma"]),
-                                 float(self.ma_out_max or 100.0)))
-                v = bx * (self.ma_top or 100.0) / float(self.ma_out_max or 100.0)
+                bx = max(0.0, min(float(msg["box_ma"]), MA_BOX_APEX))
+                v = bx * (self.ma_top or MA_BOX_APEX) / MA_BOX_APEX
             else:
                 v = float(msg["ma"])
             self.ma_lock = None if v < 0 else v
             self._ma = None                     # force the write out
             if self.ma_lock is not None:
                 await self.ma(self.ma_lock)
-            bmax = float(self.ma_out_max or 100.0)
-            box_echo = (round(self.ma_lock * bmax / (self.ma_top or bmax))
+            box_echo = (round(self.ma_lock * MA_BOX_APEX / (self.ma_top or MA_BOX_APEX))
                         if self.ma_lock is not None else None)
             control.ack(msg, "speed", {"speed": self.ma_lock, "box_ma": box_echo})
             log("SPEED -> " + ("pattern (auto)" if v < 0
@@ -490,8 +387,7 @@ class Player:
         if self.ma_lock is not None:
             value = self.ma_lock
         num = max(0.0, min(value, self.ma_cap()))
-        if self.ma_out_max:                        # a firmware with a shorter axis
-            num = round(num * self.ma_out_max / (self.ma_top or 1.0))
+        num = round(num * MA_BOX_APEX / (self.ma_top or 1.0))
         v = str(int(num))
         if getattr(self, "_ma", None) == v:
             return
@@ -509,26 +405,20 @@ class Player:
 # so a gesture that reads "buzz -> thump" MAY read reversed on v2. Confirm by feel
 # before trusting a comment that names a direction.
 
-# --- v2 output axes ---------------------------------------------------------
-# This driver is v2-ONLY: main() refuses any other firmware major, so there is one
-# axis table and no firmware branch below it. Getting an axis wrong on v2 fails
-# SILENTLY -- the box clamps the value and the axis just looks dead -- so both:
+# --- the box's output axes (v2 only) ----------------------------------------
+# One firmware means one set of numbers, so they are constants and not a table read
+# through a firmware key. Getting either wrong fails SILENTLY -- the box clamps and
+# the axis simply looks dead:
 #
-#   MA  the DRIVER's speed axis is 0..ma_top (2500). The box's v2 MA axis is 0..100,
-#       measured by echo (MA 150 and MA 2500 both come back 100). ma() scales onto it
-#       with value * 100/2500, so driver 2500 == box MA 100. A value past the apex
-#       clamps: character pins at the top, power keeps moving.
-#   PW  the box takes the PERCENT itself (x1). In the old v1 units a 5% run was sent
-#       as 500 and clamped to the box's top -- the page said 5%, the box ran at full.
+#   MA  the box's own axis is 0..100, measured by echo (MA 150 and MA 2500 both come
+#       back 100). The ENGINE's axis is 0..ma_top (2500 by default); ma() scales onto
+#       the box with value * 100 / ma_top, so driver 2500 == box MA 100, and anything
+#       past the apex clamps -- character pins at the top while power keeps moving.
+#   PW  the box takes the PERCENT itself. Measured on the box's LCD 2026-12-01 on
+#       fw 2.00.09: writing 30 shows 30 %.
 #   PA  v2 refuses every pattern write over BLE; it is set by hand on the box.
-FW_AXES = {
-    "2": {"ma_apex": 100.0, "pw_scale": 1.0, "pa_writable": False},
-}
-
-# Fail SAFE, never open: a path that reaches the helpers without a firmware read gets the
-# v2 axes, and main() refuses to drive at all without an FV. In a v2-only driver these are
-# the same numbers -- the dict exists so the helpers have one shape to read.
-UNKNOWN_AXES = {"ma_apex": 100.0, "pw_scale": 1.0, "pa_writable": False}
+MA_BOX_APEX = 100.0        # the box's own MA axis top (v2)
+PA_WRITABLE = False        # v2 refuses PA writes over BLE
 
 
 def _major(fv) -> str:
@@ -542,22 +432,10 @@ def _major(fv) -> str:
     return digits[:1] if digits else ""
 
 
-def ma_box_max_for(fv):
-    """The box's own MA apex. ma() scales the driver axis (0..ma_top) onto it."""
-    return FW_AXES.get(_major(fv), UNKNOWN_AXES).get("ma_apex")
 
 
-def pw_scale_for(fv):
-    """Multiplier from a percent to the box's PW units. v2 takes the percent (x1)."""
-    return FW_AXES.get(_major(fv), UNKNOWN_AXES).get("pw_scale")
 
 
-def pa_writable_for(fv):
-    """Whether this firmware accepts a pattern (PA) write at all.
-
-    v2 refuses every one, so reading and writing it before a run is a wasted round
-    trip AND a log line that claims a change that never happened."""
-    return FW_AXES.get(_major(fv), UNKNOWN_AXES).get("pa_writable")
 
 
 async def _ma_glide(pl: Player, a: float, b: float, secs: float, tick: float = 0.05):
@@ -1670,35 +1548,6 @@ async def p_mirror(pl: Player, base: float, peak: float, secs: float):
             await pl.hold(hold_s, _p, tick=0.04)
 
 
-def _hr_line_tail(path, tail_bytes=4096):
-    """Read the newest HR sample from a JSONL/number trace without slurping the
-    whole file. Returns float or None. Accepts {"hr":N}, a bare number, or a
-    comma/space list (last token wins)."""
-    try:
-        with open(path, "rb") as fh:
-            fh.seek(0, os.SEEK_END)
-            size = fh.tell()
-            fh.seek(max(0, size - tail_bytes))
-            chunk = fh.read().decode("utf-8", "replace")
-    except Exception:
-        return None
-    for line in reversed(chunk.splitlines()):
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            s = json.loads(line)
-            if isinstance(s, dict) and s.get("hr"):
-                return float(s["hr"])
-            if isinstance(s, (int, float)):
-                return float(s)
-        except Exception:
-            for tok in reversed(line.replace(",", " ").split()):
-                try:
-                    return float(tok)
-                except Exception:
-                    continue
-    return None
 
 
 PATTERNS = {
@@ -1742,394 +1591,3 @@ assert set(PATTERNS) == set(PATTERN_NAMES), (
     f'only-in-play={sorted(set(PATTERNS) - set(PATTERN_NAMES))} '
     f'only-in-codec={sorted(set(PATTERN_NAMES) - set(PATTERNS))}')
 
-
-# ---------------------------------------------------------------------------
-# Limits + session: enforced in the ENGINE, not only in the bash wrapper.
-#
-# bin/k250-scene reads limits.json and passes the ceiling down, which left the
-# contract silently absent anywhere the wrapper can't run -- most obviously
-# Windows, where there is no bash and the documented entry point is
-# `python k250_play.py ...`, whose --hardcap defaulted to 100: no limit at all.
-# The engine now reads the same file itself. A command-line ceiling can only
-# make things STRICTER, never looser: the file is the contract.
-# ---------------------------------------------------------------------------
-
-def find_limits(explicit=None):
-    here = os.path.dirname(os.path.abspath(__file__))
-    for c in (explicit, os.environ.get("K250_LIMITS"),
-              os.path.join(here, "limits.json")):
-        if c and os.path.isfile(c):
-            return c
-    return None
-
-
-def load_limits(path):
-    if not path:
-        return None
-    try:
-        with open(path) as f:
-            return json.load(f)
-    except Exception as e:
-        print(f"WARNING: could not read limits file {path} ({e}) -- "
-              f"continuing with command-line limits only", file=sys.stderr)
-        return None
-
-
-def _cap(a, b):
-    """The stricter of two optional limits. None = unspecified, 0 = unlimited."""
-    vals = [x for x in (a, b) if x]
-    if vals:
-        return min(vals)
-    return 0.0 if (a == 0 or b == 0) else None
-
-
-def apply_limits(a, lim, override=False):
-    """Merge the limits file into the CLI args. The file is the contract and the
-    command line may only tighten it — UNLESS the override is asked for by name.
-
-    `override=True` comes from the explicit `--override-ceiling` flag and exists
-    for one reason: the person wearing the electrodes decided, out loud, to drive
-    the Manual level above the agreed ceiling. It is never implicit, it never
-    comes from the file, and the caller is expected to log it loudly — a ceiling
-    that can be raised silently is not a ceiling. Per-channel caps still apply and
-    still clamp: this raises the global wall, not the per-channel one."""
-    if not lim:
-        return (a.hardcap if a.hardcap is not None else 100.0), (a.max_rate or 0.0), \
-               a.ma_top, a.channel_caps
-
-    f_power = (lim.get("power") or {}).get("max_percent")
-    f_freq = (lim.get("frequency") or {}).get("max")
-    f_slew = (lim.get("slew") or {}).get("max_percent_per_second")
-
-    hard = float(f_power) if f_power is not None else 100.0
-    if override:
-        # The Manual level wins: take --hardcap if it was given, else the level the
-        # caller actually asked for. (Without this fallback the override did
-        # nothing unless --hardcap happened to be passed — the CLI's --base/--peak
-        # are the real level on the direct path, and --hardcap defaults to None.)
-        want = a.hardcap if a.hardcap is not None else max(a.base or 0.0, a.peak or 0.0)
-        if want is not None and float(want) > hard:
-            hard = float(want)
-    elif a.hardcap is not None:
-        hard = min(float(a.hardcap), hard)
-
-    rate = _cap(a.max_rate, f_slew)
-    freq = _cap(a.ma_top, f_freq)
-    if freq is None:
-        freq = 2500.0
-
-    caps = {}
-    for ch, spec in ((lim.get("channels") or {}).get("per_channel") or {}).items():
-        if isinstance(spec, dict):
-            caps[str(ch)] = {k: v for k, v in spec.items() if v is not None}
-    if a.channel_caps:
-        try:
-            for ch, spec in json.loads(a.channel_caps).items():
-                caps.setdefault(str(ch), {}).update(
-                    {k: v for k, v in (spec or {}).items() if v is not None})
-        except Exception:
-            pass
-    caps = {k: v for k, v in caps.items() if v}     # drop channels with nothing set
-    return hard, (rate or 0.0), freq, (json.dumps(caps) if caps else "")
-
-
-def session_reserve(here, max_s, seconds):
-    """Charge the session timer on the direct path too. Reserves the time up front
-    (conservative: an interrupted run still counts). The wrapper does this itself,
-    so it sets K250_WRAPPED=1 to avoid double-counting.
-
-    The session budget no longer refuses anything: `check` rolls a spent session
-    over into a new one and exits 0, so a run can follow a run with no gap, no
-    cooldown and no manual reset. The reservation still happens, so the timer on
-    the page shows real time."""
-    script = os.path.join(here, "k250_session.py")
-    if not os.path.isfile(script):
-        return True
-    r = subprocess.run([sys.executable, script, "check",
-                        "--max", str(max(0.0, max_s - seconds)), "--dir", here],
-                       capture_output=True, text=True)
-    if r.returncode != 0:            # not a refusal path any more; report if it changes
-        print(f"SESSION TIMER: unexpected ledger result — {r.stderr.strip() or r.returncode}",
-              file=sys.stderr)
-    subprocess.run([sys.executable, script, "add", "--seconds", str(seconds), "--dir", here],
-                   capture_output=True, text=True)
-    return True
-
-
-async def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("pattern", nargs="?",
-                    help="one of the patterns; `--list` shows them all")
-    ap.add_argument("--list", action="store_true",
-                    help="print the available patterns and exit (no box needed)")
-    ap.add_argument("--limits-show", action="store_true",
-                    help="print the active ceilings from the limits file and exit (no box needed)")
-    ap.add_argument("--base", type=float, default=18.0)
-    ap.add_argument("--peak", type=float, default=26.0)
-    ap.add_argument("--secs", type=float, default=30.0)
-    ap.add_argument("--hardcap", type=float, default=None,
-                    help="power ceiling. The limits file is the real ceiling; "
-                         "a value here can only LOWER it, never raise it")
-    ap.add_argument("--override-ceiling", action="store_true",
-                    help="NOT for tool or AI-driven runs. This is the WEARER's Manual level, "
-                         "set from the page's Manual section by the person in the electrodes; "
-                         "it is refused unless the bridge marks the run (K250_WEARER_OVERRIDE=1) "
-                         "and is always refused down the k250-scene wrapper path. "
-                         "The AI limits in limits.json are changed by the user, never by a driver.")
-    ap.add_argument("--limits", default=None,
-                    help="path to limits.json (default: limits.json next to this "
-                         "script, else $K250_LIMITS)")
-    ap.add_argument("--address", default=None,
-                    help="pin one BLE device by address (the page's BLE picker)")
-    ap.add_argument("--frequency", type=float, default=None,
-                    help="apex of the DRIVER's speed axis (Multi Adjust / MA). 2500 is "
-                         "the default and the box's top; a HIGHER value is a FASTER "
-                         "stroke (driver 2500 == box MA 100)")
-    ap.add_argument("--slew", type=float, default=None,
-                    help="SLEW: how fast the POWER dial may move, percent per second "
-                         "(0 = unlimited; low = smooth glides, high = snappy/chop)")
-    ap.add_argument("--sweep-period", type=float, default=8.0,
-                    help="seconds per full frequency sweep")
-    ap.add_argument("--channel-caps", type=str, default="",
-                    help='JSON per-channel limits, e.g. '
-                         '\'{"1":{"power":50,"frequency":2500,"speed":25}}\'')
-    ap.add_argument("--ma-top", type=float, default=None, help="alias of --frequency")
-    ap.add_argument("--max-rate", type=float, default=None, help="alias of --speed")
-    a = ap.parse_args()
-    # The engine lists its own patterns. It used to be the wrapper's job, which left the documented
-    # Windows path (python directly, no bash) with no way to find out what the patterns are called.
-    if a.list:
-        names = sorted(PATTERNS)
-        print(f"{len(names)} patterns:")
-        for n in names:
-            print("  ", n)
-        return 0
-    # Same information the bash wrapper prints, so the direct path (Windows) can check the contract
-    # without running anything. Read-only: no BLE, no box needed.
-    if a.limits_show:
-        here = os.path.dirname(os.path.abspath(__file__))
-        path = find_limits(a.limits)
-        lim = load_limits(path) or {}
-        pow_ = lim.get("power") or {}
-        freq = lim.get("frequency") or {}
-        slew = lim.get("slew") or {}
-        pc = {k: {kk: vv for kk, vv in (v or {}).items() if vv is not None}
-              for k, v in ((lim.get("channels") or {}).get("per_channel") or {}).items()}
-        pc = {k: v for k, v in pc.items() if v}
-        print(f"limits file : {path or '(none found — pass --limits PATH or set K250_LIMITS)'}")
-        print(f"POWER ceiling : {pow_.get('max_percent', 100)}%   (engine will not write above this)")
-        print(f"POWER start   : {pow_.get('default_percent', '?')}%")
-        print(f"FREQUENCY max : {freq.get('max', 2500)}   (MA / Multi Adjust -- character, not level)")
-        print(f"SLEW max      : {slew.get('max_percent_per_second', 0)}%/second  "
-              f"(how fast power may move; 0 = unlimited)")
-        print(f"stop word     : {lim.get('stop_word', 'red')}")
-        print(f"per-channel   : {json.dumps(pc) if pc else '(none -- all channels use the global limits)'}")
-        sess = float((lim.get("session") or {}).get("max_duration_s", 1800) or 1800)
-        script = os.path.join(here, "k250_session.py")
-        if os.path.isfile(script):
-            r = subprocess.run([sys.executable, script, "show", "--max", str(sess), "--dir", here],
-                               capture_output=True, text=True)
-            if r.stdout.strip():
-                print(r.stdout.strip())
-        return 0
-    if not a.pattern:
-        print("k250_play.py: no pattern given.", file=sys.stderr)
-        print("  python k250_play.py --list        # what you can run", file=sys.stderr)
-        print("  python k250_play.py <name> --base 5 --secs 30", file=sys.stderr)
-        return 2
-    a.ma_top = a.frequency if a.frequency is not None else (
-        a.ma_top if a.ma_top is not None else 2500.0)
-    a.max_rate = a.slew if a.slew is not None else (
-        a.max_rate if a.max_rate is not None else 0.0)
-    if a.pattern not in PATTERNS:
-        names = sorted(PATTERNS)
-        print(f"unknown pattern {a.pattern!r} — {len(names)} available:", file=sys.stderr)
-        for n in names:
-            print("  ", n, file=sys.stderr)
-        return 2
-
-    # The AI limits are the wearer's, and only the wearer changes them. The
-    # override flag is how the PAGE carries the wearer's own Manual level — so it
-    # is refused anywhere else: no tool, script or agent-driven run may raise the
-    # agreed ceiling. Two locks, because the wrapper is the documented entry point
-    # every tool uses: (1) the bridge's in-process marker must be present, and
-    # (2) the wrapper path (K250_WRAPPED=1) is refused outright.
-    if a.override_ceiling:
-        why = None
-        if os.environ.get("K250_WRAPPED") == "1":
-            why = "it was asked for down k250-scene, which is a tool path"
-        elif os.environ.get("K250_WEARER_OVERRIDE") != "1":
-            why = "the wearer's marker is not present (K250_WEARER_OVERRIDE=1)"
-        if why:
-            print(f"REFUSED: --override-ceiling — {why}.\n"
-                  f"  The AI limits in limits.json are the wearer's to set, from the page, and "
-                  f"no tool or AI-driven run may exceed them. Raise power.max_percent (your "
-                  f"settings, your file) or drive it yourself from the page's Manual section.",
-                  file=sys.stderr)
-            return 2
-
-    # The limits file is the contract; this can only make it stricter — unless the
-    # wearer asked for the Manual level to win, in which case it is stated loudly.
-    _here = os.path.dirname(os.path.abspath(__file__))
-    lim_path = find_limits(a.limits)
-    lim = load_limits(lim_path)
-    file_ceiling = ((lim or {}).get("power") or {}).get("max_percent")
-    # FAIL CLOSED. No limits file AND no explicit --hardcap used to mean a 100%
-    # cap — i.e. no ceiling at all, on a box that can hurt someone. Refuse and say
-    # how to fix it. (The k250-scene wrapper and the V2 launcher always pass one,
-    # so this only ever bites a hand-typed `python k250_play.py ...`.)
-    if not lim and a.hardcap is None:
-        print("REFUSED: no limits file and no --hardcap, so this run would have NO power "
-              "ceiling. Pass --hardcap N (the wearer's agreed maximum) or point --limits "
-              "at a limits file. A driver without a ceiling does not run.", flush=True)
-        return 2
-    a.hardcap, a.max_rate, a.ma_top, a.channel_caps = apply_limits(
-        a, lim, override=bool(a.override_ceiling))
-    if a.override_ceiling and file_ceiling is not None \
-            and float(a.hardcap) > float(file_ceiling):
-        print(f"!! OVERRIDE — the Manual drive level wins for this run: "
-              f"{float(file_ceiling):g}% ceiling in limits.json -> {float(a.hardcap):g}%.\n"
-              f"   The wearer asked for this out loud; nothing else may raise it.",
-              file=sys.stderr, flush=True)
-    # In the wrapper the same figures were already printed from the same file, so
-    # only announce them on the direct path (e.g. Windows).
-    if not os.environ.get("K250_WRAPPED"):
-        print(f"limits : {lim_path or '(none — no limits file found)'}")
-        print(f"         power ceiling {a.hardcap:g}%   frequency {a.ma_top:g}   "
-              f"slew {(a.max_rate or 0):g}%/s")
-        if not lim_path:
-            print("         pass --limits PATH or set K250_LIMITS — without a file the "
-                  "command line is the only ceiling", file=sys.stderr)
-
-    if not os.environ.get("K250_WRAPPED") and not os.environ.get("K250_IGNORE_SESSION"):
-        max_s = float(((lim or {}).get("session") or {}).get("max_duration_s", 1800) or 1800)
-        if not session_reserve(_here, max_s, a.secs + 5):
-            return 1
-
-    dev = await find(address=a.address)
-    if dev is None:
-        log("K250 not found")
-        return 1
-    log("found", dev.address, dev.name)
-
-    from bleak import BleakClient          # lazy: read-only paths must not pay for it
-    async with BleakClient(dev, timeout=30) as cl:
-        k = K250(cl)
-        await k.start()
-        await asyncio.sleep(0.35)      # let the notify subscription go live
-        await k.send(READ_ALL)
-        # Wait for the box's ANSWER rather than guessing at a fixed sleep -- and wait
-        # for the FIELD we actually need. The box can send an early partial reply, and
-        # "k.last is not None" is satisfied by {} exactly as well as by a real state:
-        # that is how a run once started knowing nothing, defaulted the power scale,
-        # and wrote 24% to the box as 2400 -- i.e. full power. Wait for FV.
-        t0 = time.time()
-        # Be PATIENT and re-ask: on a fresh connect the box can be slow to echo FV, and
-        # a too-short single-shot timeout refused to drive a perfectly good box (a user
-        # on 2.009 read that as "the bot won't work with my firmware" -- it was a read
-        # timeout, not a version problem). This driver is v2-only (see FW_AXES).
-        while not (k.last or {}).get("FV") and time.time() - t0 < 12.0:
-            if time.time() - t0 > 3.0 and int((time.time() - t0) / 3.0) != int((time.time() - 0.05 - t0) / 3.0):
-                try:
-                    await k.send(READ_ALL)      # re-ask every ~3s, don't just wait
-                except Exception:
-                    pass
-            await asyncio.sleep(0.05)
-        log(f"state before: {json.dumps(k.last or {}, ensure_ascii=False)}")
-
-        pl = Player(k, a.hardcap)
-        pl.ma_top = a.ma_top
-        _fv = (k.last or {}).get("FV")
-        if not _fv:
-            log("!! REFUSING TO DRIVE: the box never reported its firmware within 12s. This is")
-            log("!! a READ TIMEOUT, not a version problem. Wake the box onto the remote-control")
-            log("!! screen (Options -> Remote App Control) and retry.")
-            return 1
-        if _major(_fv) not in FW_AXES:
-            log(f"!! REFUSING TO DRIVE: firmware {_fv} is not 2.x. This driver is v2-only --")
-            log("!! firmware 1.x is no longer supported (its PW/MA units differ).")
-            return 1
-        pl.ma_out_max = ma_box_max_for(_fv)
-        pl.pw_scale = pw_scale_for(_fv)
-        pl.pa_writable = pa_writable_for(_fv)
-        # ALWAYS log the axes. This line was gated on pw_scale != 100, which made the
-        # one dangerous case -- scale unknown and defaulted -- the only silent one.
-        log(f"axes    : firmware {_fv} — MA apex {pl.ma_out_max or 'raw'}, "
-            f"PW = percent x{pl.pw_scale:g}, "
-            f"PA {'writable' if pl.pa_writable else 'refused by the box'}")
-        pl.sweep_period = a.sweep_period
-        pl.max_rate = a.max_rate
-        pl.override_power = bool(a.override_ceiling)
-        if a.channel_caps:
-            try:
-                pl.channel_caps = json.loads(a.channel_caps)
-                log(f"per-channel caps: {pl.channel_caps}")
-            except Exception as e:
-                log(f"ignoring bad --channel-caps ({e})")
-        live = await pl.prepare_channels()
-        log(f"live channels: {[c + 1 for c in live]}")
-        pl.deadline = time.time() + a.secs
-
-        # Where this run's shape sits. `level N` moves it live without a restart.
-        pl.level_ref[0] = float(a.peak) if a.peak and a.peak > 0 else 100.0
-        pl.level_now[0] = float(a.peak or 0.0)
-
-        # The pause/zero channel, live for the whole run. Without this the only
-        # way to drop power is to kill the driver — which tears down the link.
-        ctl = asyncio.create_task(pl.watch_control())
-
-        def sigint(*_):
-            pl.stop = True
-            log("!! ABORT — zeroing")
-        for sig in (signal.SIGINT, signal.SIGTERM):
-            try:
-                loop = asyncio.get_running_loop()
-                loop.add_signal_handler(sig, sigint)
-            except (NotImplementedError, RuntimeError):
-                signal.signal(sig, sigint)
-
-        log(f"PLAY {a.pattern} base={a.base}% peak={a.peak}% secs={a.secs}")
-        try:
-            # Play the wave, and let a `pattern` command swap it mid-run. The
-            # session's clock is the deadline, not the wave: a swap changes what
-            # he is feeling for the time that is left, and never restarts the run.
-            name = a.pattern
-            while not pl.stop and not pl.expired():
-                left = max(0.0, pl.deadline - time.time())
-                if left <= 0:
-                    break
-                t = asyncio.create_task(PATTERNS[name](pl, a.base, a.peak, left))
-                while (not t.done() and not pl.stop and not pl.expired()
-                       and not pl.pattern_next):
-                    await asyncio.sleep(0.05)
-                if t.done():
-                    await t                     # propagate a real error
-                    break                        # the wave ran its full length
-                t.cancel()
-                try:
-                    await t
-                except asyncio.CancelledError:
-                    pass
-                if pl.pattern_next and not pl.stop and not pl.expired():
-                    name, pl.pattern_next = pl.pattern_next, None
-                    left = max(0.0, pl.deadline - time.time())
-                    log(f"PLAY {name} base={a.base}% peak={a.peak}% "
-                        f"secs={left:.0f}  (swapped live)")
-                else:
-                    break
-        finally:
-            ctl.cancel()
-            await pl.w(0)
-            await asyncio.sleep(0.4)
-            await k.send({"PW": "0"})
-            await asyncio.sleep(0.8)
-            await k.send(READ_ALL)
-            await asyncio.sleep(1.0)
-            k.flush_repeats()
-            log("PW=0 (ended)")
-            log("last:", json.dumps(k.last, ensure_ascii=False))
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(asyncio.run(main()))

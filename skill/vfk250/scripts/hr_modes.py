@@ -49,8 +49,6 @@ TRACE = os.path.expanduser(os.environ.get("K250_HR_TRACE", "~/.cache/k250/hr-liv
 PW_FLOOR = 8.0          # below this reads as off; never send fiddly 1-2% noise
 REST_PW = 1.0           # the "rested" level: barely on, link held, no drop
 MA_MIN, MA_MAX = 1, 99  # box MA units. On v2: 1 = slow (~0.25 beat/s), 99 = fast (~4/s)
-MA_TOP = 2500.0         # the driver's speed-axis apex (k250_play.Player.ma_top)
-MA_BOX_MAX = 100.0      # the firmware's MA apex
 TICK = 0.5
 STALE = 6.0
 ACK_TIMEOUT = 2.0
@@ -62,14 +60,13 @@ def log(msg: str) -> None:
     print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
 
 
-def _speed_units(box_ma: float) -> float:
-    """Box MA (1..99, 99 = FAST on v2) -> the driver's `speed` value (0..MA_TOP).
+def _box_ma(box_ma: float) -> float:
+    """Clamp a box MA to the range the box's own axis has (1..99; 99 = FAST on v2).
 
-    The driver maps `value * MA_BOX_MAX / MA_TOP` onto the box's own axis, so this is
-    its inverse. A higher box MA is a faster stroke, so a higher `speed` value is too.
+    No conversion to the driver's axis happens here: the driver owns that mapping,
+    because the engine-axis apex depends on which --frequency launched the run.
     """
-    m = max(MA_MIN, min(MA_MAX, box_ma))
-    return m * MA_TOP / MA_BOX_MAX
+    return max(MA_MIN, min(MA_MAX, box_ma))
 
 
 def send(pw: float | None = None, ma: float | None = None, cap: float = 0.0) -> bool:
@@ -79,7 +76,8 @@ def send(pw: float | None = None, ma: float | None = None, cap: float = 0.0) -> 
         msg = k250_control.send("level", level=round(max(0.0, min(cap, pw)), 1), channel=0)
         ok = k250_control.wait_ack(msg["seq"], ACK_TIMEOUT) is not None and ok
     if ma is not None:
-        msg = k250_control.send("speed", ma=round(_speed_units(ma), 1))
+        # The box's own number; the driver converts it with ITS apex (see k250_control).
+        msg = k250_control.send("speed", box_ma=round(_box_ma(ma), 1))
         ok = k250_control.wait_ack(msg["seq"], ACK_TIMEOUT) is not None and ok
     return ok
 

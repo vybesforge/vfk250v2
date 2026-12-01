@@ -94,11 +94,9 @@ def main():
     print("\nhr_modes — MA mapping direction:")
     vals = [hm.beats_to_ma(b) for b in (0.3, 1.0, 2.0, 3.5)]
     check("beats_to_ma rises with beats", all(a < b for a, b in zip(vals, vals[1:])), str(vals))
-    su = [hm._speed_units(m) for m in (1, 50, 99)]
-    check("_speed_units rises with box MA (v2: higher = faster)",
-          su[0] < su[1] < su[2], str(su))
-    check("speed units invert the driver's own scaling (box99 -> ~2475)",
-          abs(su[2] - 2475.0) < 1.0, str(su[2]))
+    su = [hm._box_ma(m) for m in (0, 1, 50, 99, 400)]
+    check("box MA is clamped to the box's own 1..99, not rescaled",
+          su == [1, 1, 50, 99, 99], str(su))
 
     print("\nhr_modes — control channel is acked vs refused:")
     send_msg = {}
@@ -118,6 +116,10 @@ def main():
     cmds = [m.get("cmd") for m in send_msg.get("seen", [])]
     check("both level and speed were delivered (not clobbered by one slot)",
           "level" in cmds and "speed" in cmds, str(cmds))
+    sp = [m for m in send_msg.get("seen", []) if m.get("cmd") == "speed"]
+    check("the games send the BOX's MA (box_ma), never a driver-axis value",
+          bool(sp) and sp[-1].get("box_ma") == 40.0 and sp[-1].get("ma") is None,
+          str(sp[-1] if sp else None))
 
     for p in ("control.json", "control-ack.json"):
         try:

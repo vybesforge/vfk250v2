@@ -10,7 +10,7 @@ Two halves, one repo:
 | [`skill/vfk250/`](skill/vfk250/) | A [Hermes Agent](https://hermes-agent.nousresearch.com/docs) skill: lean V2 driver manual + self-contained scripts | any Hermes profile — drop it in the skills directory and the agent can drive the box |
 | [`web/`](web/) | Companion web app: FastAPI bridge + single-page UI (chat personas, per-channel ceilings, stim queue, portrait generation) | anyone — runs standalone, no Hermes required |
 
-The engine layer (BLE client, codec, ~66-pattern waveform engine, stop) comes
+The engine layer (BLE client, codec, 65-pattern waveform engine, stop) comes
 from [k250-forge](https://github.com/vybesforge/k250-forge) (Apache-2.0, see
 [NOTICE](NOTICE)). V2 adds:
 
@@ -72,6 +72,7 @@ $env:VK250_PY = "$HOME\.vfk250\Scripts\python.exe"
 ```
 
 Full operating manual: [`skill/vfk250/SKILL.md`](skill/vfk250/SKILL.md).
+Before publishing any change: [`docs/ON-THE-BOX.md`](docs/ON-THE-BOX.md) — the hardware gate the unit tests cannot cover.
 Protocol details and firmware traps: [`skill/vfk250/references/protocol.md`](skill/vfk250/references/protocol.md).
 Web app setup: [`web/README.md`](web/README.md).
 

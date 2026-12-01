@@ -41,8 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from k250_codec import READ_ALL
 from k250_ble import K250, find
 import k250_play as kp
-from k250_play import (PATTERNS, FW_AXES, _major, ma_box_max_for, pw_scale_for,
-                       pa_writable_for, log, pct)
+from k250_play import PATTERNS, MA_BOX_APEX, PA_WRITABLE, _major, log, pct
 
 
 class DualPlayer(kp.Player):
@@ -70,7 +69,7 @@ class DualPlayer(kp.Player):
         p = self._slew_ch(ch, p)
         if self.stop and p > 0:
             return
-        v = pct(p, self.pw_scale)
+        v = pct(p)
         async with self._lock:
             now = time.time()
             last = self._pw_sent.get(ch)
@@ -85,8 +84,7 @@ class DualPlayer(kp.Player):
         if self.ma_lock is not None:          # `speed N` wins over the pattern
             value = self.ma_lock
         num = max(0.0, min(value, self.ma_top))
-        if self.ma_out_max:
-            num = round(num * self.ma_out_max / (self.ma_top or 1.0))
+        num = round(num * MA_BOX_APEX / (self.ma_top or 1.0))
         v = str(int(num))
         async with self._lock:
             now = time.time()
@@ -139,28 +137,12 @@ class ChanView:
         return self._pl.ma_top
 
     @property
-    def ma_out_max(self):
-        return self._pl.ma_out_max
-
-    @property
-    def pw_scale(self) -> float:
-        return self._pl.pw_scale
-
-    @property
-    def pa_writable(self) -> bool:
-        return self._pl.pa_writable
-
-    @property
     def sweep_period(self) -> float:
         return self._pl.sweep_period
 
     @property
     def channel_caps(self) -> dict:
-        return {}          # page ceilings replace per-channel limit files here
-
-    @property
-    def override_power(self) -> bool:
-        return False
+        return {}          # a page ceiling replaces a per-channel cap
 
     @property
     def max_rate(self) -> float:
@@ -193,16 +175,6 @@ class ChanView:
 
     async def sleep(self, secs: float):
         await self._pl.sleep(secs)
-
-    async def read_state(self, key: str, timeout: float = 3.0):
-        return await self._pl.read_state(key, timeout)
-
-    async def prepare_channels(self, pattern: str = "Manual"):
-        return await self._pl.prepare_channels(pattern)
-
-    async def set_pattern(self, pa_list):
-        return await self._pl.set_pattern(pa_list)
-
 
 def _ch_active(ca, i: int) -> bool:
     """CA is the authoritative per-channel status array (Active/Unplugged).
@@ -371,21 +343,17 @@ async def main() -> int:
             log("!! REFUSING TO DRIVE: the box never reported its firmware within 12s.")
             log("!! READ TIMEOUT, not a version problem — wake the box and retry.")
             return 1
-        if _major(_fv) not in FW_AXES:
-            log(f"!! REFUSING TO DRIVE: firmware {_fv} is not in the known table.")
+        if _major(_fv) != "2":
+            log(f"!! REFUSING TO DRIVE: firmware {_fv} is not 2.x. This driver is v2-only")
+            log("!! (v1's PW/MA units differ and are no longer supported).")
             return 1
 
         pl = DualPlayer(k, a.hardcap, a.hardcap2)
         pl.ma_top = a.frequency
-        pl.ma_out_max = ma_box_max_for(_fv)
-        pl.pw_scale = float(pw_scale_for(_fv) or 1.0)
-        pl.pa_writable = bool(pa_writable_for(_fv))
         pl.sweep_period = a.sweep_period
         pl.max_rate = a.slew
-        pl.override_power = False
-        log(f"axes    : firmware {_fv} — MA apex {pl.ma_out_max or 'raw'}, "
-            f"PW = percent x{pl.pw_scale:g}, "
-            f"PA {'writable' if pl.pa_writable else 'refused by the box'}")
+        log(f"axes    : firmware {_fv} — box MA 0..{MA_BOX_APEX:g} (engine axis "
+            f"0..{pl.ma_top:g}), PW = the percent itself, PA refused by the box")
 
         # ---- channel detection: ask for CA (authoritative), refuse rather than guess ----
         # CA is NOT part of read-all; it must be requested explicitly (same move
@@ -417,10 +385,9 @@ async def main() -> int:
             return 1
         pl.channels = [0, 1] if dual else [0]
         log(f"live channels: {[c + 1 for c in pl.channels]}")
-        if not pl.pa_writable:
-            log("pattern : v2 refuses PA writes — set EVERY driven channel to Manual "
-                "BY HAND on the box (blank slots reject power; patterned slots run "
-                "the box's generator on top of ours)")
+        log("pattern : v2 refuses PA writes — set EVERY driven channel to Manual "
+            "BY HAND on the box (blank slots reject power; patterned slots run the "
+            "box's generator on top of ours)")
         # documented failure mode: a live channel (CA Active) with a blank/UNPLUG'D
         # pattern slot REJECTS power writes — the box echoes PW:0. Surface it loudly
         # so a silent channel is diagnosed, never "fixed" by raising power.

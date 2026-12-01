@@ -1,7 +1,7 @@
-# Pattern vocabulary — all 66
+# Pattern vocabulary — all 65
 
 Loaded **on demand**. `SKILL.md` names only the eight the launcher accepts; this
-file is the full engine vocabulary, for `k250-scene` / `k250_play.py` directly.
+file is the full engine vocabulary the driver can be asked to run.
 
 ## The eight the launcher takes
 
@@ -21,7 +21,7 @@ work costs two lines, and `k250_control.py pattern --list` answers the rest in
 one cheap command. Context is the scarce resource on a local model; spend it on
 the scene, not on sixty-three names it cannot use.
 
-## All 66 names
+## All 65 names
 
 Authoritative source: `k250_codec.py` → `PATTERN_NAMES` (stdlib-only, so a tool
 can validate without `bleak` installed). The driver asserts its own table matches
@@ -43,7 +43,7 @@ this set at import, so drift fails loudly at start-up, never mid-scene.
 ## Live names (the other axis)
 
 `k250_control.py pattern NAME` swaps the **driver's own wave mid-run** and takes
-any of the 66 above. It is not the box's `PA` slot — v2 firmware refuses those
+any of the 65 above. It is not the box's `PA` slot — v2 firmware refuses those
 over BLE and they are set by hand.
 
 ## Character, not level

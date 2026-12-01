@@ -1,5 +1,56 @@
 # Changelog
 
+## 2.5.0 — the v1 layer comes out, and the engine stops pretending to be a driver
+
+Everything 2.4.x did was about ONE firmware. This is the pass that removes the machinery
+that only existed to hold two.
+
+**The engine is a library now.** `k250_play.py` carried a second, single-channel driver in
+its `main()` — its own BLE connect, its own firmware wait and refusal report, its own
+channel prep, its own run loop, its own `--list`/`--limits-show` — duplicating what
+`k250_play2.py` already does. Nothing launched it: `run_block` runs play2, the web app runs
+play2, and SKILL.md has said "one driver code path" since v2.0.0. Gone, 273 lines.
+
+**The limits/session reader goes with it, and that is worth knowing.** `find_limits`,
+`load_limits`, `apply_limits`, `session_reserve` and the `--limits` /
+`--override-ceiling` flags were reachable from ONE place: the dead driver above. So on
+every real path — a `run_block` launch, the web page — the wearer's `limits.json` has not
+been read at all for a while; the log even says so at the top of every run
+("PAGE-DRIVEN (limits.json not read on this path)"). Deleting the code makes that visible
+instead of silent. The ceiling still exists per run — it is the caller's `--cap`, which is
+the v2 contract — but if you want the file to be a floor under EVERY run again, that is a
+3-line backstop in `run_block` (`ceiling = min(caller_cap, limits.json power.max_percent)`).
+The file itself is untouched.
+
+**One set of axes, as constants.** `FW_AXES`, `UNKNOWN_AXES`, `ma_box_max_for`,
+`pw_scale_for`, `pa_writable_for`, and the `ma_out_max` / `pw_scale` / `pa_writable` /
+`override_power` fields they fed are replaced by `MA_BOX_APEX = 100.0` and
+`PA_WRITABLE = False`. The driver gate is now simply "the major must be 2". `pct(p, scale)`
+is `pct(p)`.
+
+**Dead paths that only v1 could reach:**
+
+- `Player.prepare_channels` — its PA half was unreachable (`pa_writable` is always False),
+  so the read, the write and `set_pattern()` were dead weight with it.
+- `Player.read_state`, `Player.detect_channels` — only reachable from the above.
+- `hr_follow`'s trace helper `_hr_line_tail` (the pattern itself went in 2.4.1).
+- `k250_play.py`'s orphaned limits comment block and the doubled comment/`return` in the
+  firmware wait.
+- `link_status` / `hr_link` stop watching for `k250_play.py`: after this it cannot own the
+  box link at all.
+
+Net: **2135 + 541 lines -> 1593 + 507**, about 575 gone, and the docs stop claiming 66
+patterns (65).
+
+**The HR stack is pinned so it cannot vanish quietly.** `tests/test_hr_intact.py` asserts
+by name: the three HR scripts, all seven games plus `tour`, `hr_link`'s `--check`/`--release`,
+`hr_drive`'s feed and driver roles, the `mirror` pattern, and `_mirror_trace` (the reader the
+feed writes for — without it `mirror` is deaf). The v1 purge took `hr_follow` and the games
+were never at risk, but nothing in the suite would have noticed if they had been.
+
+`tests/test_pattern_axis.py` gained the engine-shape guard: no `main()`, no `__main__`, none
+of the removed names, and one driver.
+
 ## 2.4.3 — the PW scale, verified on the box instead of inherited from the port
 
 `pw_scale` for v2 has been `1.0` since the port, on the reasoning that both output axes
