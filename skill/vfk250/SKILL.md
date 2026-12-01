@@ -1,7 +1,7 @@
 ---
 name: vfk250
 description: "Use when driving a Kink K250-4S e-stim box over BLE — single or dual channel, with heart-rate monitoring and games."
-version: 2.2.0
+version: 2.2.1
 author: vybesforge
 license: Apache-2.0
 platforms: [linux, macos, windows]
@@ -74,15 +74,11 @@ python3 scripts/run_block.py --cap CAP --level LVL --secs SECS --pattern tide
 - Read the log once: expect `PLAY <pattern> base=...%`, `PW` echoes while it runs, and at the end fresh `STATE: {"PW": 0}` lines with `all zeroed (ended)`. Only that fresh zero supports a "stopped/zero" claim.
 - **The log is compact.** Repeated identical `STATE:` lines collapse to one line plus `(previous repeated xN)`, so a five-minute run is ~200 tokens, not ~12,000. **Read it whole — do not `grep` around it.** A `PW: 0` always appears on a change, which is exactly what confirms a stop. `K250_STATE_RAW=1` restores one line per notification if you ever need the raw stream.
 - **Eight patterns are launchable** (the ones with a tuned envelope): `arc`, `compress`, `signature`, `speed_sweep`, `sweep_drop`, `swell`, `tease`, `tide`. The engine ships **66**; the full list is in `references/patterns.md`. To ask at runtime, cheapest first: `scripts/k250_control.py pattern --list`, or read `k250_codec.PATTERN_NAMES` (stdlib-only — the launcher pre-validates against it, so an unknown name is REFUSED before launch).
-- **Heart-rate play — monitoring and games.** `scripts/hr_drive.py` reads a standard BLE HR strap
-  (`0x180D`) and streams `{"hr":N}` samples to a trace file (`--trace F [--feed-only]`); the engine
-  patterns `hr_follow` and `mirror` ride that trace (`K250_HR_TRACE`, band `K250_HR_LO`..`K250_HR_HI`,
-  `K250_HR_DIR=up|down` — up = effort begets more, down = the edging inversion). `scripts/hr_modes.py
-  <mode> --cap N` runs seven HR **game modes** (`mirror`, `punish`, `earned`, `gate`, `cooldown`,
-  `mixed`, `reverse`, + `tour`) by posting `level`/`speed` to a RUNNING block through the control
-  channel. One process holds the watch link, one drives the box. A stale trace (>`K250_HR_STALE`, 5 s)
-  holds LOW and never escalates on silence; the strap address is per-wearer (`K250_HR_ADDR` /
-  `~/.config/k250/hr-watch.addr`), never hardcoded.
+- **Heart-rate play.** Start a block, feed a strap, run a game — all through the control channel (one
+  link): `scripts/hr_drive.py --trace F --feed-only`, then `scripts/hr_modes.py <mode> --cap N --secs S`
+  (seven modes `mirror punish earned gate cooldown mixed reverse` + `tour`; bands are a % of his own
+  measured HR; `--cap`/`--secs` required, a stale trace holds LOW). Full recipe + strap wiring:
+  `references/hr-play.md` — the v1 `hr_follow` env map there is legacy, unused on v2.
 - Optional envelope: `--base B --peak P` override the flat `--level` (both ≤ cap; the JSON record echoes level, base and peak).
 - Bounds enforced in launcher AND driver: `0 < level <= cap <= 100`, `1 <= secs <= 3600`.
 

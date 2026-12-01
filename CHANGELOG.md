@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.2.1 — leaner HR docs
+
+The heart-rate guidance moves out of `SKILL.md` into `references/hr-play.md`. The
+always-loaded `SKILL.md` now carries only the three-command recipe (`run_block` →
+`hr_drive --feed-only` → `hr_modes`) plus a pointer, so a small local model holds
+less and the v1 `hr_follow` env map (`K250_HR_LO/HI/DIR/…`) is no longer in its
+working memory — that map is fenced in the reference as legacy, since v2 drives HR
+through `hr_modes`. `SKILL.md` holds at ~3.4k tokens.
+
 ## 2.2.0 — heart-rate monitoring and games
 
 The box can now follow a live heart rate, within the skill: a **monitor** reads a
