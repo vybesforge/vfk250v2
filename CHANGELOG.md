@@ -1,5 +1,45 @@
 # Changelog
 
+## 2.7.0 — MA was inverted: the axis now runs the way the box does
+
+Settled on the box 2026-12-01 (fw `2.00.09`), by the wearer at flat power: **box MA `0` is the
+SLOW end and `100` is the FAST end.** That had been an open question in this repo since the v1
+purge, with `hr_modes`, `k250_control` and the SKILL warning each contradicting the others.
+
+It also meant the code was wrong -- in the one direction that fails silently. The ENGINE's axis
+has `0` at the buzziest end (that is how all 65 patterns are written) and `ma()` was mapping it
+straight across (`value * 100 / ma_top`):
+
+    pattern asks for  engine 0    (buzziest)  ->  box MA 0   = SLOWEST   <- INVERTED
+    pattern asks for  engine 2500 (slowest)   ->  box MA 100 = FASTEST   <- INVERTED
+
+Every pattern in this repository was running its gesture backwards, and nothing could catch it:
+the box accepts whatever number arrives, so there was no echo to disagree with.
+
+- `ma()` now INVERTS: engine `0` -> box `100`, engine `ma_top` -> box `0`. The midpoint
+  (box `50`) is the one value where the difference cannot be seen.
+- The `box_ma` control path -- what `k250_control.py speed N` and `hr_modes.py` send, in BOX
+  units -- inverts through the same bridge, and the ack echo follows it.
+- `hr_modes.py`, `k250_control.py`, `hr-play.md` and `test_hr_modes` were RIGHT all along: "a
+  higher box MA is a faster stroke" is the box's own behaviour. Nothing in them changed except
+  wording that had described the driver's axis as running the same way.
+- The engine's 0-is-buzziest convention was right too -- the pattern docstrings, the wearer's
+  older limits note, his scene notes. No pattern's intent changed; they now produce it.
+
+`test_speed_axis` guards BOTH ends (`driver 0 -> box 100`, `driver 2500 -> box 0`) plus the
+round trip at a non-default apex, so a later change cannot quietly flip it back. Three MA
+expectations in `test_control_pause` moved with the mapping -- and those three failing was the
+proof the inversion is live rather than a description of it. 9/9 suites.
+
+`docs/ON-THE-BOX.md` gained the step that matters: the buzz must be at the START of the sweep,
+so a lost inversion is caught by feel before it ships.
+
+**Also settled this round, both in the "no lever" direction:** `Pulse Adjust` has no BLE lever
+at all (no key, nothing on a second characteristic, scalar writes ignored), and `PA` cannot be
+written either -- for a plugged channel it always reports `Rhythm`, a name the current firmware
+does not even offer, so it is a leftover string rather than a reading. For plug state, `CA` is
+the authority.
+
 ## 2.6.1 — PA reports a name the firmware does not offer, and GP was recorded wrong
 
 Two facts, both from the same read.

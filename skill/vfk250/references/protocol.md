@@ -10,7 +10,7 @@ Radio SoC: Nordic nRF52840 (Raytac MDBT50Q module).
 | key | meaning | value |
 |---|---|---|
 | `PW` | Power, applies to the SELECTED channel (`AC`) | `"0".."100"` — the percent itself. **Verified on the box's LCD 2026-12-01**, fw `2.00.09`: writing **30** shows **30 %** on the box. The dangerous direction is x100 — a 30 % run would then be 0.3 % — so re-check this axis first after any firmware change. (Software cannot check it: read-all does not report `PW`.) |
-| `MA` | Multi-Adjust = character axis (direction **unresolved** — see SKILL.md) | `"0".."100"`, apex 100 |
+| `MA` | Multi-Adjust = character axis — **`0` SLOW, `100` FAST** (settled on the box 2026-12-01) | `"0".."100"`, apex 100 |
 | `PA` | The box's **Pattern** slots, array of 4 — see the naming note below: the wire calls it `PA`, the BOX calls it **Pattern**, and it is NOT Pulse Adjust | e.g. `["Waves","UNPLUG'D",...]` — writes are refused, and the value is junk (below) |
 | `AC` | Selected/active channel index | `"0".."3"` — refused for unplugged channels |
 | `MP` | Master power cap (box UI `L-05`..`L-100`) | `"5".."100"` — caps every channel regardless of software |
@@ -28,7 +28,7 @@ Device → host: notifications echo each accepted write as a one-key JSON object
 | axis | box range | units |
 |---|---|---|
 | `PW` | `"0".."100"` | the percent itself |
-| `MA` | `"0".."100"` | Multi Adjust — character; direction unresolved |
+| `MA` | `"0".."100"` | Multi Adjust — character; box `0` = SLOW, `100` = FAST |
 | `PA` | — | **not writable** (the pattern is set by hand on the box) |
 
 This driver is **2.x only**: it refuses any firmware whose major is not 2, and it
@@ -52,26 +52,31 @@ and character pins at the top while power keeps moving. A caller can send `box_m
   part of read-all: request it with `{"CA": ""}` and read it from the reply.
 - `AC=n` is refused while channel n is unplugged.
 
-## The MA (character) direction is UNRESOLVED — do not assert one
+## The MA (character) direction — SETTLED: box `0` is SLOW, box `100` is FAST
 
-The ENGINE's axis is `0..ma_top` (2500; the launcher passes it as `--frequency`), and
-**0 is the buzziest end** while the top is the slow, heavy one. Every pattern docstring,
-the wearer's older limits note and his own scene notes ("MA low = smooth and buzzy") agree.
+Settled on the box 2026-12-01 (fw `2.00.09`), by the wearer at flat power: MA 0 is the slow
+end, MA 100 is the fast one. The same session had walked the axis by echo (25 / 50 / 75 / 100)
+and he named the feel at each step.
 
-What the BOX's axis does is **not settled**. `hr_modes.py`, `k250_control.py`,
-`hr-play.md` and `test_hr_modes` assert that the box's axis runs the other way — a higher
-box MA being a FASTER stroke — but nothing here records a measurement behind that.
+The ENGINE's axis is the other way up: it is `0..ma_top` (2500; the launcher passes it as
+`--frequency`) with **0 at the buzziest end**. That is how every one of the 65 patterns is
+written and how the wearer's own notes read ("MA low = smooth and buzzy"). So `ma()` INVERTS
+on the way out:
 
-The two answers are not equivalent:
+| engine axis | box MA | feel |
+|---|---|---|
+| `0` | `100` | buzziest |
+| `1250` (midpoint) | `50` | mid — the one value where the inversion is invisible |
+| `ma_top` (2500) | `0` | slowest, heaviest |
 
-- if the box runs the same way as the engine, the code is right as it stands;
-- if it runs the opposite way, `ma()` must invert what it sends (one line) or all 65
-  patterns run backwards, and `hr_modes`' `mixed` / `reverse` blurbs — the only two that
-  name a MA direction — are the ones whose language is wrong.
+Anything past the apex clamps *before* the inversion, so an over-range value is simply the top.
 
-Settle it on the box, by feel, before writing a direction anywhere: `--pattern map` holds
-power flat and steps MA from 0 to the top of the axis in 20 printed steps, so the wearer
-can just say which end buzzes. The answer belongs in this section.
+**The inversion is load-bearing, not a detail.** Without it every pattern's gesture runs
+backwards — a build that should tighten into a buzz would loosen into a thump — and it fails
+SILENTLY, because the box accepts whatever number arrives. `tests/test_speed_axis.py` guards
+both ends (`driver 0 → box 100`, `driver 2500 → box 0`) so a later change cannot quietly flip
+it. `k250_control.py speed N` takes BOX units and converts through the same inversion; the ack
+and the log carry both numbers (`SPEED -> 1250 locked (box MA 50)`).
 
 ### Three names that collide: Pattern, Multi Adjust, Pulse Adjust
 

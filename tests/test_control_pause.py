@@ -211,9 +211,9 @@ async def test_speed_lock():
     pl._ma = None
     box.sent.clear()
     await pl.ma(1000)
-    # driver axis 1000 of 2500 -> the box's own MA, 40
-    check("unlocked, the pattern's own value goes out (1000/2500 -> box MA 40)",
-          [o.get("MA") for o in box.sent if "MA" in o][-1] == "40", str(box.sent))
+    # engine 1000 of 2500 -> box MA 60 (the axes are INVERTED: engine 0 = box 100)
+    check("unlocked, the pattern's own value goes out (1000/2500 -> box MA 60)",
+          [o.get("MA") for o in box.sent if "MA" in o][-1] == "60", str(box.sent))
 
     msg = control.send("speed", ma=4000)
     ack = await control.ack_wait(msg["seq"], 3.0)
@@ -224,8 +224,8 @@ async def test_speed_lock():
     box.sent.clear()
     await pl.ma(500)                       # the pattern keeps sweeping...
     vals = [o.get("MA") for o in box.sent if "MA" in o]
-    check("a sweep can no longer overwrite the lock (apex -> box MA 100)",
-          vals and vals[-1] == "100", str(vals))
+    check("a sweep can no longer overwrite the lock (engine apex -> box MA 0, the slow end)",
+          vals and vals[-1] == "0", str(vals))
 
     msg = control.send("speed", ma=-1)     # --auto
     ack = await control.ack_wait(msg["seq"], 3.0)
@@ -234,8 +234,8 @@ async def test_speed_lock():
     pl._ma = None
     box.sent.clear()
     await pl.ma(500)
-    check("the wave drives character again (500/2500 -> box MA 20)",
-          [o.get("MA") for o in box.sent if "MA" in o][-1] == "20", str(box.sent))
+    check("the wave drives character again (500/2500 -> box MA 80)",
+          [o.get("MA") for o in box.sent if "MA" in o][-1] == "80", str(box.sent))
 
     task.cancel()
     try:

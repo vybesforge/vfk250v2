@@ -324,14 +324,16 @@ class Player:
                 # multiply by a hardcoded 25, which is only true when ma_top is 2500 --
                 # on the run_block path (2000) `speed 50` landed on box MA 62.
                 bx = max(0.0, min(float(msg["box_ma"]), MA_BOX_APEX))
-                v = bx * (self.ma_top or MA_BOX_APEX) / MA_BOX_APEX
+                # box -> engine, i.e. the same inversion ma() applies on the way out
+                v = (MA_BOX_APEX - bx) * (self.ma_top or MA_BOX_APEX) / MA_BOX_APEX
             else:
                 v = float(msg["ma"])
             self.ma_lock = None if v < 0 else v
             self._ma = None                     # force the write out
             if self.ma_lock is not None:
                 await self.ma(self.ma_lock)
-            box_echo = (round(self.ma_lock * MA_BOX_APEX / (self.ma_top or MA_BOX_APEX))
+            box_echo = (round((1.0 - self.ma_lock / (self.ma_top or MA_BOX_APEX))
+                              * MA_BOX_APEX)
                         if self.ma_lock is not None else None)
             control.ack(msg, "speed", {"speed": self.ma_lock, "box_ma": box_echo})
             log("SPEED -> " + ("pattern (auto)" if v < 0
@@ -371,14 +373,22 @@ class Player:
         """Set the CHARACTER / frequency axis (the box calls it Multi Adjust; the
         app calls it 'speed').
 
-        DIRECTION: NOT SETTLED -- do not state one. The engine's axis has 0 at the
-        buzziest end (every pattern below is written that way); whether the BOX's axis
-        runs the same way is unresolved. See references/protocol.md in the skill.
+        DIRECTION -- settled on the box 2026-12-01, felt at flat power by the wearer:
+        box MA 0 is the SLOW end, box MA 100 is the FAST end.
 
-        UNITS: this driver speaks its OWN axis, 0..ma_top (2500). ma() maps it onto
-        the box's own axis (0..100) as value * 100 / 2500. Anything above the apex is
-        clamped by ma_cap(), so an over-range value pins character at the top while
-        power keeps moving -- pick from 0..2500.
+        The ENGINE's axis runs the other way up: 0 is the buzziest end, and all 65
+        patterns below are written that way ("MA=0 buzzes", "MA walks up to the slow
+        end"). So ma() INVERTS on the way out, and that inversion is load-bearing:
+
+            engine 0        -> box MA 100   (buzziest)
+            engine ma_top   -> box MA 0     (slowest)
+
+        Without it every pattern's gesture runs backwards -- a build that should tighten
+        into a buzz would loosen into a thump.
+
+        UNITS: the engine axis is 0..ma_top (2500 by default; the launcher passes it as
+        --frequency). Anything above the apex is clamped by ma_cap() first, so an
+        over-range value is simply the top of the axis.
 
         The box holds MA and PW independently — writing MA does not clear PW.
         Only a PATTERN CHANGE (PA) zeroes them."""
@@ -386,7 +396,8 @@ class Player:
         if self.ma_lock is not None:
             value = self.ma_lock
         num = max(0.0, min(value, self.ma_cap()))
-        num = round(num * MA_BOX_APEX / (self.ma_top or 1.0))
+        # INVERTED on purpose: engine 0 is the buzziest end, box 0 is the slowest.
+        num = round((self.ma_top - num) * MA_BOX_APEX / (self.ma_top or 1.0))
         v = str(int(num))
         if getattr(self, "_ma", None) == v:
             return
@@ -399,9 +410,10 @@ class Player:
 # (Penetration, BJ/engulf, Milker, Lick, and the "Jelly"/"Fangs" wave shapes).
 # On the K250 the second axis (MA) is what carries the character: sliding along
 # it IS the gesture. Power is the shape; MA is what the shape is made of.
-# NOTE: which end of the axis is the fast one is NOT SETTLED. The engine's axis has 0
-# at the buzziest end, but the box's may run the other way -- so a docstring that names a
-# direction may read reversed. Confirm by feel; detail in references/protocol.md.
+# NOTE: the ENGINE's axis has 0 at the buzziest end, which is the opposite end from the
+# box's (box 0 is the slowest). ma() inverts to bridge them, so the "buzz -> thump"
+# docstrings below are honest as written. Settled on the box 2026-12-01; detail in
+# references/protocol.md.
 
 # --- the box's output axes ----------------------------------------
 # One firmware means one set of numbers, so they are constants and not a table read
@@ -409,9 +421,10 @@ class Player:
 # the axis simply looks dead:
 #
 #   MA  the box's own axis is 0..100, measured by echo (MA 150 and MA 2500 both come
-#       back 100). The ENGINE's axis is 0..ma_top (2500 by default); ma() scales onto
-#       the box with value * 100 / ma_top, so driver 2500 == box MA 100, and anything
-#       past the apex clamps -- character pins at the top while power keeps moving.
+#       back 100), and its direction is settled: 0 SLOW, 100 FAST. The ENGINE's axis is
+#       0..ma_top (2500 by default) and runs the other way up, 0 = buzziest, so ma()
+#       INVERTS: engine 0 -> box 100, engine ma_top -> box 0. Anything past the apex
+#       clamps first. Flip this and every pattern's gesture runs backwards.
 #   PW  the box takes the PERCENT itself -- verified on the box's own LCD: writing 30
 #       shows 30 %.
 #   PA  the box refuses every pattern write over BLE; it is set by hand on the box.

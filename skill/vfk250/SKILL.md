@@ -1,7 +1,7 @@
 ---
 name: vfk250
 description: "Use when driving a Kink K250-4S e-stim box over BLE — single or dual channel, with heart-rate monitoring and games."
-version: 2.6.1
+version: 2.7.0
 author: vybesforge
 license: Apache-2.0
 platforms: [linux, macos, windows]
@@ -196,8 +196,13 @@ IDLE → safe to launch (or make one direct probe). BUSY/CONFLICT → report the
 
 - **Firmware 1.x is NOT supported — and the box SHIPS with v1.08**, so a new one is refused.
   Update it with Kink's updater: https://www.kinkstore.com/estim/firmware/ . The driver refuses any non-2.x major, and
-  refuses when `FV` never arrives. PW is the percent itself, MA apexes at 100 (direction
-  unresolved — below), PA writes are refused. Details: `references/protocol.md`.
+  refuses when `FV` never arrives. PW is the percent itself, the box's MA is 0..100, PA
+  writes are refused. Details: `references/protocol.md`.
+- **MA direction: the box's `0` is SLOW and `100` is FAST** — settled on the box 2026-12-01
+  by the wearer at flat power. The ENGINE's axis runs the other way up (`0` = buzziest),
+  because that is how all 65 patterns are written, so `ma()` INVERTS what it sends: engine
+  `0` → box `100`, engine `ma_top` → box `0`. Losing that inversion runs every pattern's
+  gesture backwards and fails SILENTLY. Both ends are guarded by `tests/test_speed_axis.py`.
 - **The box's Pattern is not readable or writable over BLE** — and note the wire calls it
   `PA` while the box calls it **Pattern**: it is NOT Pulse Adjust. A live slot reports a
   constant `Rhythm` whatever is selected — a name the current firmware does not even offer,

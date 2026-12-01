@@ -349,8 +349,8 @@ async def main() -> int:
         pl.ma_top = a.frequency
         pl.sweep_period = a.sweep_period
         pl.max_rate = a.slew
-        log(f"axes    : firmware {_fv} — box MA 0..{MA_BOX_APEX:g} (engine axis "
-            f"0..{pl.ma_top:g}), PW = the percent itself, PA refused by the box")
+        log(f"axes    : firmware {_fv} — box MA 0..{MA_BOX_APEX:g}, SLOW at 0 (engine axis "
+            f"0..{pl.ma_top:g}, inverted), PW = the percent itself, PA refused by the box")
 
         # ---- channel detection: ask for CA (authoritative), refuse rather than guess ----
         # CA is NOT part of read-all; it must be requested explicitly (same move

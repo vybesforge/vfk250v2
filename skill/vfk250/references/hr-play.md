@@ -130,6 +130,8 @@ python3 scripts/hr_modes.py <mode> --cap CAP --secs S                         # 
 - **One message slot:** `control.json` holds a SINGLE message, so posting `level` then `speed`
   back-to-back means the second clobbers the first. Send POWER every tick, CHARACTER only when it moved,
   and wait for each ack (`send()` returns False when nobody answers — prove a driver is listening first).
-- MA: the box's axis is **0..100 and a HIGHER MA is FASTER** (99 ≈ 4 beats/s, 1 ≈ 0.25/s). The
-  driver's own speed axis is 0..2500 and maps onto the box with `×25`, so a higher `speed` value is a
-  faster stroke. Character only — it is not the level.
+- MA: the box's axis is **0..100 and a HIGHER MA is FASTER** (99 ≈ 4 beats/s, 1 ≈ 0.25/s).
+  The driver's own axis is 0..2500 but runs the OTHER way up (engine `0` = buzziest), so the
+  driver inverts: engine `0` → box `100`, engine `2500` → box `0`. Internal callers send
+  `box_ma` in box units and the driver converts; either way a higher box MA is a faster stroke.
+  Character only — it is not the level.

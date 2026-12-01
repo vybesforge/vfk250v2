@@ -22,8 +22,8 @@ python3 scripts/run_block.py --cap 15 --level 12 --secs 30 --pattern flat
 Then read the log it prints, WHOLE (it is compact):
 
 - `found <addr> Kx250-4S` — discovery worked.
-- `axes    : firmware 2.00.09--v2.00.09 — box MA 0..100 (engine axis 0..2500), PW = the
-  percent itself, PA refused by the box` — the one axis line, no table.
+- `axes    : firmware 2.00.09--v2.00.09 — box MA 0..100, SLOW at 0 (engine axis 0..2500,
+  inverted), PW = the percent itself, PA refused by the box` — the one axis line, no table.
 - `live channels: [1]`
 - `PLAY flat base=12.0% peak=12.0% secs=30.0 (ch1)`
 - `STATE: {"PW": 12}` — the box echoing the level.
@@ -54,16 +54,22 @@ python3 scripts/k250_control.py kill      # zero AND end the run
 returns exit 2 (`NO DRIVER ANSWERED`), nothing was sent and the box is unchanged — say so,
 never report it as a stop.
 
-## 4. A pattern that MOVES the character
+## 4. A pattern that MOVES the character — and which end is the buzz
 
 ```bash
 python3 scripts/run_block.py --cap 15 --level 12 --secs 60 --pattern speed_sweep
 ```
 
-Flat power, MA sweeping the axis. Confirms the patterns still write MA through the new
-mapping, and gives the wearer a chance to say which end of the axis is the buzz — the one
-question that cannot be answered in software (see SKILL.md, "the MA axis — one open
-question").
+Flat power, MA sweeping the axis, so the wearer feels the whole character range without power
+changing under him. Two things to confirm, and the second is the one that matters:
+
+1. the patterns still write MA through the mapping at all;
+2. **the buzz is at the START of the sweep, not the end.** `speed_sweep`'s docstring ramps
+   from the buzziest end, and the box's `0` is its SLOW end — so if he reports the sweep
+   *thickening* into a thump instead of opening up into a buzz, the inversion in `ma()` has
+   been lost and every pattern in the repo is running backwards.
+
+If that happens, stop and fix `ma()` before publishing: the failure is silent everywhere else.
 
 ## 5. The heart-rate path end to end
 

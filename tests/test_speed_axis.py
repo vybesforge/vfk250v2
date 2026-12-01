@@ -12,7 +12,8 @@ Two things the docs got wrong at once, and both trip a small model:
 So this guards the contract:
   * the CLI takes the BOX's MA, 0..100, and converts to the driver axis (x25);
   * anything outside that range is REFUSED before a message is written;
-  * the driver's own mapping puts box MA 100 exactly on ma_top, and clamps.
+  * the mapping is INVERTED and stays that way: engine 0 -> box MA 100 (buzziest) and
+    engine ma_top -> box MA 0 (slowest). Direction settled on the box 2026-12-01.
 
 No radio, no box.
 
@@ -105,27 +106,40 @@ def test_cli_speaks_the_box_axis():
 
 # ------------------------------------------------------------ the driver side
 async def test_driver_mapping():
-    print("\ndriver: box MA 100 sits exactly on ma_top, and nothing goes past it")
+    print("\ndriver: the axis is inverted, and nothing goes past the apex")
     box = FakeBox()
     pl = play.Player(box, 100.0)
     pl.channels = [0]
     pl.deadline = None
     pl.ma_top = 2500.0
 
+    # THE property that must never flip: the engine's 0 is the box's fastest end.
+    await pl.ma(0)
+    check("driver 0 (buzziest) -> box MA 100 (fast end)",
+          box.ma_writes[-1] == "100", str(box.ma_writes))
+
     await pl.ma(2500)
-    check("driver 2500 -> box MA 100", box.ma_writes[-1] == "100", str(box.ma_writes))
+    check("driver 2500 (top of the engine axis) -> box MA 0 (SLOW end)",
+          box.ma_writes[-1] == "0", str(box.ma_writes))
 
     await pl.ma(2000)
-    check("driver 2000 -> box MA 80", box.ma_writes[-1] == "80", str(box.ma_writes))
+    check("driver 2000 -> box MA 20 (1/5 back from the fast end)",
+          box.ma_writes[-1] == "20", str(box.ma_writes))
 
     await pl.ma(4000)
-    check("driver 4000 (past the apex) clamps to 100, never wraps or errors",
-          box.ma_writes[-1] == "100", str(box.ma_writes))
+    check("driver 4000 (past the apex) clamps to box MA 0, never wraps or errors",
+          box.ma_writes[-1] == "0", str(box.ma_writes))
+
+    # and the midpoint is the one place the inversion cannot be seen
+    await pl.ma(1250)
+    check("the midpoint 1250 of 2500 stays box MA 50 either way",
+          box.ma_writes[-1] == "50", str(box.ma_writes))
 
 
 # ------------------------------------- the conversion follows the DRIVER's apex
 async def test_driver_converts_box_ma():
     print("\nthe driver converts box MA with the apex IT was launched with")
+    # box -> engine -> back to box must be a round trip, at any apex
     for apex, label in ((2500.0, "the driver's own default"), (2000.0, "run_block's --frequency")):
         box = FakeBox()
         pl = play.Player(box, 100.0)
@@ -145,6 +159,17 @@ async def test_driver_converts_box_ma():
     await pl._apply_control({"seq": 2, "cmd": "speed", "ma": 1000.0}, "speed")
     check("driver-axis 1000 of 2000 is still box MA 50",
           box.ma_writes and box.ma_writes[-1] == "50", str(box.ma_writes))
+
+    # the ends, through the box_ma path, at a non-default apex
+    for bx, want in ((0, "0"), (100, "100")):
+        box = FakeBox()
+        pl = play.Player(box, 100.0)
+        pl.channels = [0]
+        pl.deadline = None
+        pl.ma_top = 2000.0
+        await pl._apply_control({"seq": 3, "cmd": "speed", "box_ma": bx}, "speed")
+        check(f"box MA {bx} survives the round trip at ma_top 2000",
+              box.ma_writes and box.ma_writes[-1] == want, str(box.ma_writes))
 
 
 # ------------------------------------------------------------------- firmware
