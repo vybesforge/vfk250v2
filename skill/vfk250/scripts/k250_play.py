@@ -673,7 +673,7 @@ async def p_jelly(pl: Player, base: float, peak: float, secs: float):
         ph = (time.time() - t0) / 1.6 * 2 * math.pi
         await pl.w(lo + (hi - lo) * (0.5 - 0.5 * math.cos(ph)))
         # counterpoint: power high -> MA low (buzzy), power low -> MA high
-        await pl.ma(6000 - 6000 * (0.5 - 0.5 * math.cos(ph)))
+        await pl.ma(pl.ma_top * min(1.0, 1.2 + 1.2 * math.cos(ph)))
         await asyncio.sleep(0.06)
 
 
@@ -703,9 +703,9 @@ async def p_fangs(pl: Player, base: float, peak: float, secs: float):
 # Power is the contract (base/peak); MA is the free axis.
 
 async def p_heartbeat(pl: Player, base: float, peak: float, secs: float):
-    """Heartbeat: lub-dub -- two quick surges then a pause, the classic. MA low
-    (8000 ~= 1.25 thumps/s) so each beat is counted, not felt as buzz."""
-    await pl.ma(8000)
+    """Heartbeat: lub-dub -- two quick surges then a pause, the classic. MA parked
+    at the top of the axis so each beat is counted, not felt as buzz."""
+    await pl.ma(pl.ma_top)
     hi = min(pl.hardcap, peak)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
@@ -810,7 +810,7 @@ async def p_rain(pl: Player, base: float, peak: float, secs: float):
         for _ in range(random.randint(8, 12)):
             await pl.hold(0.2, base + (hi - base) * random.uniform(0.4, 1.0), tick=0.03)
             await pl.hold(0.2, base * 0.4, tick=0.03)
-        await pl.ma(7000)
+        await pl.ma(pl.ma_top)
         await pl.hold(random.uniform(3.0, 4.5), hi, tick=0.1)
 
 
@@ -906,7 +906,7 @@ async def p_teasing_continuous(pl: Player, base: float, peak: float, secs: float
 
 async def p_edging_pulse(pl: Player, base: float, peak: float, secs: float):
     """Edging pulses: high pulsing, pushes toward the edge. Stronger, faster."""
-    await pl.ma(4000)
+    await pl.ma(pl.ma_top)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         if pl.expired():
@@ -916,20 +916,22 @@ async def p_edging_pulse(pl: Player, base: float, peak: float, secs: float):
 
 
 async def p_edging_wave(pl: Player, base: float, peak: float, secs: float):
-    """Edging waves: high wave stim, the swell that keeps you right at the line."""
+    """Edging waves: high wave stim, the swell that keeps you right at the line.
+    (MA sits at the top of the axis for the whole run -- the old 3000-6000 swing
+    was entirely above this box's ceiling, so it always did.)"""
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         if pl.expired():
             return
         ph = (time.time() - t0) / 6.0 * 2 * math.pi
-        await pl.ma(3000 + 3000 * (0.5 - 0.5 * math.cos(ph)))
+        await pl.ma(pl.ma_top)      # always pinned here: the old 3000-6000 swing was entirely above the axis
         await pl.w(base + (peak - base) * (0.5 - 0.5 * math.cos(ph)))
         await asyncio.sleep(0.08)
 
 
 async def p_edging_continuous(pl: Player, base: float, peak: float, secs: float):
     """Edging continuous: high continuous, relentless -- no relief, just the line."""
-    await pl.ma(5000)
+    await pl.ma(pl.ma_top)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         if pl.expired():
@@ -1059,21 +1061,21 @@ async def p_edge(pl: Player, base: float, peak: float, secs: float):
 
 async def p_verge(pl: Player, base: float, peak: float, secs: float):
     """Edge, sharpened: hover buzzy under the line, then push OVER it in thump
-    mode (MA=5000 ~= 2 beats/s) so you can count the beats you can't have."""
+    mode (MA to the top of the axis) so you can count the beats you can't have."""
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         await pl.ma(0)
         await pl.hold(random.uniform(4, 7), base)
-        await pl.ma(5000)
+        await pl.ma(pl.ma_top)
         await pl.hold(random.uniform(0.9, 1.5), min(pl.hardcap, peak), tick=0.05)
         await pl.ma(0)
         await pl.hold(random.uniform(3, 6), base * 0.85)
 
 
 async def p_groove(pl: Player, base: float, peak: float, secs: float):
-    """Locked to the thump: MA held at 2 beats/s, power pulsing once per beat so
-    each thump lands heavier. Slow, deliberate, unavoidable."""
-    await pl.ma(5000)
+    """Locked to the thump: MA held at the top of the axis, power pulsing once per
+    beat so each thump lands heavier. Slow, deliberate, unavoidable."""
+    await pl.ma(pl.ma_top)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         lvl = random.uniform(peak * 0.88, peak)
@@ -1091,7 +1093,7 @@ async def p_switchback(pl: Player, base: float, peak: float, secs: float):
         while lvl < peak and not pl.stop:
             await pl.hold(1.6, lvl, tick=0.1)
             lvl += (peak - base) / 5.0
-        await pl.ma(5000)
+        await pl.ma(pl.ma_top)
         for _ in range(3):
             await pl.hold(0.5, min(pl.hardcap, peak), tick=0.05)
             await pl.hold(0.5, base * 0.6, tick=0.05)
@@ -1100,29 +1102,31 @@ async def p_switchback(pl: Player, base: float, peak: float, secs: float):
 
 
 async def p_map(pl: Player, base: float, peak: float, secs: float):
-    """CALIBRATION: hold power flat at `base`, step MA from 0 (buzziest) up to
-    5000 (~2 beats/s) in 20 even steps. Report which steps feel good."""
+    """CALIBRATION: hold power flat at `base`, step MA from 0 up to the top of the
+    axis in 20 even steps. Report which steps feel good -- this is how the axis
+    gets mapped by FEEL, the only way it can be."""
     steps = 20
     await pl.ma(0)
     await pl.hold(1.0, base, tick=0.1)
     for i in range(steps):
         if pl.stop:
             return
-        v = int(5000 * i / (steps - 1))
+        v = int(pl.ma_top * i / (steps - 1))
         await pl.ma(v)
         await pl.hold(secs / steps, base, tick=0.1)
         if i % 5 == 0:
-            print(f"      MA={v} ({v/100:.0f}%)", flush=True)
+            print(f"      MA={v} of {pl.ma_top:g}  (step {i + 1}/{steps})", flush=True)
 
 
 async def p_lift(pl: Player, base: float, peak: float, secs: float):
-    """verge, with MA compensation: thump segments get +8% power because 2/s
-    delivers less average energy. Beat count varies 1-3 so it's never the same."""
+    """verge, with MA compensation: thump segments get +8% power because the top of
+    the axis delivers less average energy. Beat count varies 1-3 so it's never
+    the same."""
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         await pl.ma(0)
         await pl.hold(random.uniform(5, 9), base)
-        await pl.ma(5000)
+        await pl.ma(pl.ma_top)
         comp = min(pl.hardcap, peak + 8)
         for _ in range(random.randint(1, 3)):
             await pl.hold(random.uniform(0.55, 1.1), comp, tick=0.05)
@@ -1138,18 +1142,18 @@ async def p_dread(pl: Player, base: float, peak: float, secs: float):
     while time.time() - t0 < secs and not pl.stop:
         await pl.ma(0)
         await pl.hold(random.uniform(9, 17), max(4, base * 0.35))
-        await pl.ma(5000)
+        await pl.ma(pl.ma_top)
         await pl.hold(random.uniform(1.0, 1.8), min(pl.hardcap, peak + 8), tick=0.05)
         await pl.ma(0)
         await pl.hold(random.uniform(2, 4), base * 0.6)
 
 
 async def p_pulse(pl: Player, base: float, peak: float, secs: float):
-    """Mid-range MA with irregular power pulses — busier than groove, less
+    """Mid-to-heavy MA with irregular power pulses — busier than groove, less
     chaotic than stutter. The rhythm drifts instead of repeating."""
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
-        await pl.ma(random.choice([1500, 2200, 2800, 3400]))
+        await pl.ma(random.choice([1500, 2200, pl.ma_top, pl.ma_top]))
         await pl.hold(random.uniform(0.25, 0.6), random.uniform(peak * 0.8, peak),
                       tick=0.05)
         await pl.hold(random.uniform(0.3, 0.9), random.uniform(base * 0.7, base * 1.1),
@@ -1157,12 +1161,13 @@ async def p_pulse(pl: Player, base: float, peak: float, secs: float):
 
 
 async def p_drift(pl: Player, base: float, peak: float, secs: float):
-    """Slow power swell (tide) while MA drifts 1000->4000 and back — the
-    character changes underneath you without the power ever jumping."""
+    """Slow power swell (tide) while MA drifts from 1000 up to the top of the axis
+    and back — the character changes underneath you without the power ever
+    jumping."""
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         ph = (time.time() - t0) / 20.0 * 2 * math.pi
-        m = 2500 + 1500 * math.sin(ph)
+        m = pl.ma_top * min(1.0, 1.0 + 0.6 * math.sin(ph))
         await pl.ma(m)
         v = base + (peak - base) * (0.5 - 0.5 * math.cos(ph / 2.5))
         await pl.w(v)
@@ -1170,9 +1175,9 @@ async def p_drift(pl: Player, base: float, peak: float, secs: float):
 
 
 async def p_metronome(pl: Player, base: float, peak: float, secs: float):
-    """Slow heavy beat (MA=8000 ~= 1.25/s), power surging on it, and the surge
-    creeps UP over the run because slow beats deliver less average energy."""
-    await pl.ma(8000)
+    """Slow heavy beat (MA at the top of the axis), power surging on it, and the
+    surge creeps UP over the run because slow beats deliver less average energy."""
+    await pl.ma(pl.ma_top)
     t0 = time.time()
     lvl = base
     period = 0.8
@@ -1183,11 +1188,11 @@ async def p_metronome(pl: Player, base: float, peak: float, secs: float):
 
 
 async def p_ration(pl: Player, base: float, peak: float, secs: float):
-    """Discrete rations: a random 2-5 beats at peak in the mid band, then a long
-    silence. You always know it's coming back — you never know when."""
+    """Discrete rations: a random 2-5 beats at peak in the mid-to-heavy band, then a
+    long silence. You always know it's coming back — you never know when."""
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
-        await pl.ma(random.choice([2000, 3000, 4000]))
+        await pl.ma(random.choice([2000, pl.ma_top, pl.ma_top]))
         for _ in range(random.randint(2, 5)):
             await pl.hold(random.uniform(0.4, 0.8), random.uniform(peak * 0.85, peak),
                           tick=0.05)
@@ -1198,13 +1203,15 @@ async def p_ration(pl: Player, base: float, peak: float, secs: float):
 
 async def p_creep(pl: Player, base: float, peak: float, secs: float):
     """Frequency staircase: POWER HELD FLAT, MA walks up in small steps then
-    drops back. Only the character changes — an axis we've never isolated."""
+    drops back. Only the character changes — an axis we've never isolated.
+    (It used to climb to 4900 on the v1 scale; the ceiling capped the last six
+    steps, so the delivered staircase is the same one, just asked for honestly.)"""
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         for i in range(12):
             if pl.stop:
                 return
-            await pl.ma(500 + i * 400)
+            await pl.ma(min(500 + i * 400, pl.ma_top))
             await pl.hold(1.8, (base + peak) / 2, tick=0.12)
         await pl.ma(0)
 
@@ -1259,9 +1266,9 @@ async def p_crawl(pl: Player, base: float, peak: float, secs: float):
 
 
 async def p_heavy(pl: Player, base: float, peak: float, secs: float):
-    """Slow end done right: MA=8000, but power COMPENSATED hard (+18%) because
-    1.25 beats/s delivers far less average energy than the buzzy end."""
-    await pl.ma(8000)
+    """Slow end done right: MA at the top of the axis, but power COMPENSATED hard
+    (+18%) because the slow end delivers far less average energy than the buzzy end."""
+    await pl.ma(pl.ma_top)
     comp = min(pl.hardcap, peak + 18)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
@@ -1648,22 +1655,6 @@ async def p_mirror(pl: Player, base: float, peak: float, secs: float):
             await pl.hold(hold_s, _p, tick=0.04)
 
 
-# --- heart-rate FOLLOW: speed AND power ride the wearer's own pulse -----------
-#
-# A live counterpart to `mirror`. `mirror` paces beats AT your heart rate; this
-# MOVES the output with it: as HR climbs from a floor to a ceiling the pattern
-# slides both axes -- POWER between base and peak, SPEED (MA) between a buzzy
-# and a thumpy end -- and the DIRECTION is the operator's choice:
-#
-#   K250_HR_DIR=up    effort -> more intense:  HR up => power UP, buzz FASTER (MA down)
-#   K250_HR_DIR=down  strain -> ease off:      HR up => power DOWN, buzz SLOWER (MA up)
-#
-# HR is read from a trace the driver (`hr_drive.py --trace FILE`) appends to, so
-# the box tracks a live BLE heart rate while it runs. Power still comes from the
-# caller's base/peak and clamps to the ceiling; MA stays inside ma_cap. A stale
-# trace (no fresh sample) EASES to base and holds there -- it never escalates on
-# silence. K250_HR_STALE seconds (default 5) is the freshness window.
-
 def _hr_line_tail(path, tail_bytes=4096):
     """Read the newest HR sample from a JSONL/number trace without slurping the
     whole file. Returns float or None. Accepts {"hr":N}, a bare number, or a
@@ -1695,92 +1686,6 @@ def _hr_line_tail(path, tail_bytes=4096):
     return None
 
 
-async def p_hr_follow(pl: Player, base: float, peak: float, secs: float):
-    """HR-FOLLOW: both axes ride the wearer's heart rate. Direction configurable.
-
-    Secs is a real deadline (pl.expired() ends it). Polls the trace a few times a
-    second, smooths HR, and maps it to a 0..1 position between HR_LO and HR_HI."""
-    trace = (os.environ.get("K250_HR_TRACE")
-             or os.environ.get("K250_MIRROR_TRACE") or "")
-    static = os.environ.get("K250_HR_BPM") or os.environ.get("K250_MIRROR_HR")
-    direction = (os.environ.get("K250_HR_DIR", "up") or "up").strip().lower()
-    if direction not in ("up", "down"):
-        direction = "up"
-    lo = float(os.environ.get("K250_HR_LO", "105"))    # bpm at the calm end: below this he's
-                                                       # coasting, so "up" starts climbing here
-    hi = float(os.environ.get("K250_HR_HI", "140"))    # bpm at the hard end: above this is work.
-                                                       # Tuned live on the box 2026-11-09 (field notes:
-                                                       # push <105, ease >140; stale -> hold low).
-    if hi <= lo:
-        hi = lo + 1.0
-    stale = float(os.environ.get("K250_HR_STALE", "5.0"))
-    ma_fast = float(os.environ.get("K250_HR_MA_FAST", "0"))      # buzzy end
-    ma_slow = float(os.environ.get("K250_HR_MA_SLOW", "2500"))   # thumpy end
-    tick = 0.2
-
-    def read_hr():
-        if trace and os.path.isfile(trace):
-            return _hr_line_tail(trace)
-        if static:
-            try:
-                return float(str(static).replace(",", " ").split()[0])
-            except Exception:
-                return None
-        return None
-
-    hi_pw = min(pl.hardcap, peak)
-    lo_pw = max(0.0, min(base, hi_pw))
-    ema = None
-    last_seen = 0.0
-    warned_stale = False
-    print(f"      HR-FOLLOW: dir={direction} band={lo:.0f}-{hi:.0f}bpm "
-          f"pw={lo_pw}-{hi_pw} ma={ma_fast:.0f}..{ma_slow:.0f} timers={secs:.0f}s",
-          flush=True)
-    t0 = time.time()
-    while time.time() - t0 < secs and not pl.stop:
-        if pl.expired():
-            return
-        hr = read_hr()
-        now = time.time()
-        if hr is not None:
-            last_seen = now
-            # light EMA so a single noisy sample doesn't jerk the box
-            ema = hr if ema is None else (0.75 * ema + 0.25 * hr)
-        fresh = (ema is not None) and (now - last_seen) <= stale
-
-        if not fresh:
-            # no fresh HR: ease to the calm end and hold. NEVER escalate on silence.
-            if not warned_stale:
-                print("      HR-FOLLOW: HR stale/missing -- holding at base (not escalating)",
-                      flush=True)
-                warned_stale = True
-            await pl.ma(ma_slow if direction == "down" else ma_fast)
-            await pl.w(lo_pw)
-            await asyncio.sleep(tick)
-            continue
-        warned_stale = False
-        if ema is None:      # fresh==True implies ema set; guard keeps it explicit
-            await asyncio.sleep(tick)
-            continue
-        pos = max(0.0, min(1.0, (ema - lo) / (hi - lo)))   # 0 = calm, 1 = hard
-
-        if direction == "up":
-            # effort escalates: HR up => power up, buzz faster (MA toward ma_fast)
-            pw = lo_pw + (hi_pw - lo_pw) * pos
-            ma = ma_slow - (ma_slow - ma_fast) * pos
-        else:
-            # strain eases: HR up => power down, buzz slower/gentler (MA toward ma_slow)
-            pw = hi_pw - (hi_pw - lo_pw) * pos
-            ma = ma_fast + (ma_slow - ma_fast) * pos
-
-        if os.environ.get("K250_HR_DEBUG"):
-            print(f"      DBG hr={ema:.0f} pos={pos:.2f} pw={pw:.1f} ma={ma:.0f}",
-                  flush=True)
-        await pl.ma(ma)
-        await pl.w(pw)
-        await asyncio.sleep(tick)
-
-
 PATTERNS = {
     "tide": p_tide, "stutter": p_stutter, "trap": p_trap,
     "climb": p_climb, "dice": p_dice, "edge": p_edge,
@@ -1810,7 +1715,7 @@ PATTERNS = {
     "edging_continuous": p_edging_continuous,
     "pain_stutter": p_pain_stutter, "pain_slow_ramp": p_pain_slow_ramp,
     "pain_shocks": p_pain_shocks,
-    "flat": p_flat, "mirror": p_mirror, "hr_follow": p_hr_follow,
+    "flat": p_flat, "mirror": p_mirror,
 }
 
 
@@ -1837,7 +1742,7 @@ assert set(PATTERNS) == set(PATTERN_NAMES), (
 def find_limits(explicit=None):
     here = os.path.dirname(os.path.abspath(__file__))
     for c in (explicit, os.environ.get("K250_LIMITS"),
-              os.path.join(here, "limits.json"), os.path.join(here, "limits.local.json")):
+              os.path.join(here, "limits.json")):
         if c and os.path.isfile(c):
             return c
     return None
@@ -1958,8 +1863,7 @@ async def main():
                          "The AI limits in limits.json are changed by the user, never by a driver.")
     ap.add_argument("--limits", default=None,
                     help="path to limits.json (default: limits.json next to this "
-                         "script, else $K250_LIMITS; a legacy limits.local.json is "
-                         "only a last resort)")
+                         "script, else $K250_LIMITS)")
     ap.add_argument("--address", default=None,
                     help="pin one BLE device by address (the page's BLE picker)")
     ap.add_argument("--frequency", type=float, default=None,

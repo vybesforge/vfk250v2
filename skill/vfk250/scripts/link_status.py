@@ -21,7 +21,7 @@ import time
 # even its driver mode only posts control messages, and it holds the STRAP link
 # (a different device) — counting it made a running HR feed look like BUSY and
 # blocked the block launch the feed exists to serve.
-DRIVERS = {"k250_ctl.py", "k250_play.py", "k250_play2.py", "k250_stim_play.py"}
+DRIVERS = {"k250_play.py", "k250_play2.py"}
 
 IS_WIN = os.name == "nt"
 
@@ -56,7 +56,7 @@ _PS_UTF8 = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;"
 _PS_PROCS = (
     "Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | "
     "Where-Object { $_.Name -match 'python' -and "
-    r"$_.CommandLine -match 'k250_ctl\.py|k250_play\.py|k250_play2\.py|k250_stim_play\.py' } | "
+    r"$_.CommandLine -match 'k250_play\.py|k250_play2\.py' } | "
     "ForEach-Object { '{0}~{1}' -f $_.ProcessId, $_.CommandLine }"
 )
 # A Bluetooth peripheral's device node exists only while it is CONNECTED, so
@@ -213,7 +213,9 @@ def snapshot(runtime=None, proc=Path('/proc'), connected=None, now=None):
     runtime = runtime or Path(os.environ.get('XDG_CACHE_HOME', str(Path.home() / '.cache'))) / 'k250'
     now = time.time() if now is None else now
     drivers, procs_ok = _collect(proc)
-    controllers = [p for p in drivers if p['script'] == 'k250_ctl.py']
+    # v1's long-running `k250_ctl.py` controller is gone; every process that can own
+    # the box link IS a controller now.
+    controllers = list(drivers)
     result = {'drivers': drivers, 'controller_count': len(controllers),
               'platform': sys.platform, 'process_listing_ok': procs_ok,
               'power': 'UNKNOWN: read-all does not report PW; a link is not proof of output'}

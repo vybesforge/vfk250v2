@@ -1,5 +1,50 @@
 # Changelog
 
+## 2.4.1 — v1 out of the tree, and the patterns stop asking for numbers the box never had
+
+2.4.0 dropped v1 from the driver's axes. This drops it from everything else, and fixes
+what the v1 numbers were still doing to the patterns.
+
+**The pattern axis, made honest.** The engine's speed axis is `0..ma_top` (2500, and
+capped by the wearer's `limits.json`), and the whole pattern vocabulary was written
+against a v1 axis that ran to 10000. So sixteen patterns were asking for something the
+axis cannot reach:
+
+- `heartbeat`, `metronome`, `heavy`, `rain` asked 7000-8000
+- `edging_pulse`, `edging_continuous`, `verge`, `groove`, `switchback`, `lift`, `dread`
+  asked 4000-5000
+- `edging_wave` asked 3000-6000 — *entirely* above the ceiling, so a "wave" whose MA
+  could only ever sit pinned at the top
+- `pulse`, `ration` picked from lists whose top entries were above it
+- `drift` swung to 4000, `creep` climbed to 4900, `map` stepped to 5000
+
+`ma()` clamps to the axis first, so every one of those landed on the ceiling: eight
+patterns with eight different names delivered the same character, and nothing said so —
+the write just read `MA=100`.
+
+They are now axis-relative, and the delivered values are *unchanged* (a value above the
+ceiling and the ceiling are the same write). The exceptions are `jelly` and `drift`,
+whose shaped swings now reach the top of the axis instead of clipping against it. Every
+rate claim goes too: `MA=8000 ~= 1.25/s`, `2 beats/s`, `MA drifts 1000->4000` were v1
+period arithmetic, and this axis is not a rate a comment can compute.
+
+`tests/test_pattern_axis.py` guards it: no MA request may exceed the axis, and sixteen
+patterns are run against a stub box to prove nothing is asked for past the top.
+
+**v1 out of the tree.**
+
+- `hr_follow` — the v1-only, controller-env HR pattern — is deleted, along with its
+  comment block (dead text that was sitting inside `mirror`'s body) and its name in the
+  codec. 65 patterns.
+- `link_status` / `hr_link` stop watching for `k250_ctl.py` and `k250_stim_play.py`; the
+  "controller" is just whichever driver owns the link now.
+- `find_limits` loses the `limits.local.json` last-resort path and `--limits` stops
+  advertising it.
+- `README` states it: firmware **2.x only**, v1 dropped in 2.4.0.
+
+`NOTICE` keeps its `k250-forge` attribution on purpose — that is the Apache-2.0 upstream
+the engine layer came from, not a v1 artifact, and it has to stay.
+
 ## 2.4.0 — v2 only, and the speed axis tells the truth
 
 Driven by a fallback model running a live scene — and by the two places the

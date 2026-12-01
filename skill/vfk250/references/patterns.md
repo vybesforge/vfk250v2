@@ -31,7 +31,7 @@ this set at import, so drift fails loudly at start-up, never mid-scene.
   arc, ascend, bounce, buzzline, climb, compress, cooldown, crawl, creep,
   crescendo, dice, dread, drift, dual, edge, edging_continuous,
   edging_pulse, edging_wave, engulf, fangs, flat, flick, friction, groove,
-  heartbeat, heavy, high_sweep, hr_follow, jelly, knead, lie, lift,
+  heartbeat, heavy, high_sweep, jelly, knead, lie, lift,
   light_pulse, light_stutter, map, metronome, milker, mirror, pain_edge,
   pain_shocks, pain_slow_ramp, pain_stutter, power_sweep, power_sweep_rich,
   pulse, rain, ration, ripple, signature, sound, speed_step, speed_sweep,

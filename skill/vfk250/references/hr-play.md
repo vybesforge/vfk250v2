@@ -133,5 +133,3 @@ python3 scripts/hr_modes.py <mode> --cap CAP --secs S                         # 
 - MA: the box's axis is **0..100 and a HIGHER MA is FASTER** (99 ≈ 4 beats/s, 1 ≈ 0.25/s). The
   driver's own speed axis is 0..2500 and maps onto the box with `×25`, so a higher `speed` value is a
   faster stroke. Character only — it is not the level.
-- `hr_follow` is a v1-era engine pattern (controller-env configured). v2 runs the `hr_modes` games
-  instead — do not reach for it.

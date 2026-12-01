@@ -7,7 +7,7 @@ Exactly one process may hold the watch link and exactly one may drive the box, s
 there are two roles and they never overlap:
 
   hr_drive.py --trace FILE            FEED: append `{"hr":N}` samples to FILE so an
-                                      engine pattern (`hr_follow` / `mirror`) can ride
+                                      the engine's `mirror` pattern can ride
                                       them. Writes nothing to the box.
   hr_drive.py --trace F --feed-only   FEED ONLY: the same stream, but explicit — use it
                                       when a pattern is already driving the block.
