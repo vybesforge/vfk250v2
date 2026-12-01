@@ -17,7 +17,11 @@ import subprocess
 import sys
 import time
 
-DRIVERS = {"k250_ctl.py", "k250_play.py", "k250_play2.py", "k250_stim_play.py", "hr_drive.py"}
+# Processes that can OWN THE BOX's BLE link. hr_drive is deliberately NOT here:
+# even its driver mode only posts control messages, and it holds the STRAP link
+# (a different device) — counting it made a running HR feed look like BUSY and
+# blocked the block launch the feed exists to serve.
+DRIVERS = {"k250_ctl.py", "k250_play.py", "k250_play2.py", "k250_stim_play.py"}
 
 IS_WIN = os.name == "nt"
 
@@ -52,7 +56,7 @@ _PS_UTF8 = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;"
 _PS_PROCS = (
     "Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | "
     "Where-Object { $_.Name -match 'python' -and "
-    "$_.CommandLine -match 'k250_ctl\\.py|k250_play\\.py|k250_play2\\.py|k250_stim_play\\.py|hr_drive\\.py' } | "
+    r"$_.CommandLine -match 'k250_ctl\.py|k250_play\.py|k250_play2\.py|k250_stim_play\.py' } | "
     "ForEach-Object { '{0}~{1}' -f $_.ProcessId, $_.CommandLine }"
 )
 # A Bluetooth peripheral's device node exists only while it is CONNECTED, so

@@ -43,6 +43,14 @@ HR_CHR = "00002a37-0000-1000-8000-00805f9b34fb"   # standard BLE Heart Rate Meas
 ADDR_FILE = os.path.expanduser("~/.config/k250/hr-watch.addr")
 STALE_S = float(os.environ.get("K250_HR_STALE", "5.0"))
 
+
+def _hr_advert(dev, adv) -> bool:
+    """A device advertising the standard BLE Heart Rate service (0x180D) — the same
+    filter the skill's wiring step uses. Matches a CLASS of device, never a guessed
+    MAC (a strap's address re-rolls on its own power-cycle)."""
+    uu = [str(u).lower() for u in ((adv.service_uuids if adv else []) or [])]
+    return any("180d" in u for u in uu)
+
 # The loop's own bounds. `--cap` (required in DRIVER mode) is the authority; these only
 # shape the creep. A floor keeps a stale read from stranding the block at nothing.
 MIN_LEVEL = float(os.environ.get("HR_MIN_LEVEL", "20"))
@@ -109,12 +117,25 @@ class Loop:
             self.log(f"control write failed: {e}")
 
     async def read_hr(self) -> None:
-        from bleak import BleakClient
+        from bleak import BleakClient, BleakScanner
         addr = resolve_addr()
         while True:
             try:
-                self.log(f"connecting to the strap (...{addr[-5:]}) ...")
-                async with BleakClient(addr, timeout=15) as c:
+                # DISCOVER, then connect by the FOUND object. Connecting by raw
+                # address makes BlueZ re-resolve an address the watch only advertises
+                # intermittently, so it fails "device not found" even right after a
+                # scan saw it. The address file still pins WHICH strap (never a guess)
+                # and is tried first; the Heart-Rate advertiser is the fallback for
+                # when that address has re-rolled.
+                self.log(f"looking for the strap (...{addr[-5:]}) ...")
+                dev = await BleakScanner.find_device_by_address(addr, timeout=6)
+                if dev is None:
+                    dev = await BleakScanner.find_device_by_filter(_hr_advert, timeout=12)
+                if dev is None:
+                    raise RuntimeError("no Heart-Rate advertiser found "
+                                       "(Broadcast HR off, or the watch is asleep)")
+                self.log(f"connecting to {dev.name or '?'} (...{dev.address[-5:]}) ...")
+                async with BleakClient(dev, timeout=20) as c:
                     self.log("strap connected — HR streaming")
 
                     def cb(_, data: bytearray) -> None:
