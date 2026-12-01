@@ -31,6 +31,33 @@ sys.path.insert(0, str(SCRIPTS))
 from link_status import snapshot
 
 
+def _pick_python() -> str:
+    """The interpreter the DRIVER runs under — it must be able to `import bleak`.
+
+    Order: an explicit VK250_PY, else the venv the skill's Setup section creates
+    (`~/.vfk250` — `bin/python` on POSIX, `Scripts/python.exe` on Windows), else the
+    interpreter running this launcher. So following Setup needs no env var on any
+    platform; only a genuinely bleak-less box has to be told which python to use.
+    """
+    env = os.environ.get('VK250_PY')
+    if env:
+        return env
+    base = Path.home() / '.vfk250'
+    for cand in (base / 'bin' / 'python', base / 'Scripts' / 'python.exe'):
+        if cand.exists():
+            return str(cand)
+    return sys.executable
+
+
+def _has_bleak(py: str) -> bool:
+    """Cheap: turns 'the driver needs bleak' from a driver traceback into a message."""
+    try:
+        return subprocess.run([py, '-c', 'import bleak'], capture_output=True,
+                              timeout=30).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--cap', required=True, type=float,
@@ -93,7 +120,16 @@ def main(argv=None):
               flush=True)
         return 3
 
-    py = os.environ.get('VK250_PY', sys.executable)
+    py = _pick_python()
+    if not _has_bleak(py):
+        print("REFUSED: the driver needs a python with `bleak` installed, and "
+              f"{py!r} has none — nothing was launched. Once per machine:\n"
+              "  Linux/macOS:  python3 -m venv ~/.vfk250 && ~/.vfk250/bin/pip install bleak\n"
+              "  Windows:      py -m venv %USERPROFILE%\\.vfk250 && "
+              "%USERPROFILE%\\.vfk250\\Scripts\\pip.exe install bleak\n"
+              "Then re-run — that venv is found automatically — or set VK250_PY.",
+              flush=True)
+        return 2
     cmd = [py, str(SCRIPTS / 'k250_play2.py'),
            a.pattern, '--base', str(ch1_base), '--peak', str(ch1_peak),
            '--secs', str(a.secs), '--hardcap', str(a.cap),
