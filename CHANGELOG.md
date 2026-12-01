@@ -1,5 +1,32 @@
 # Changelog
 
+## 2.2.0 — heart-rate monitoring and games
+
+The box can now follow a live heart rate, within the skill: a **monitor** reads a
+standard BLE heart-rate strap, and a set of **game modes** moves POWER and CHARACTER in
+step with the wearer's pulse — driven through the live control channel, so there is
+never a second BLE client.
+
+- **`scripts/hr_drive.py`** — reads a BLE HR strap (`0x180D` / `0x2A37`).
+  `--trace FILE` streams `{"hr":N}` samples so an engine pattern (`hr_follow` /
+  `mirror`) can ride them; `--cap N` puts the loop in DRIVER mode and creeps a running
+  block's LIVE level up while the heart is coasting and eases it on a spike. The strap's
+  BLE address is per-wearer (`K250_HR_ADDR` / `~/.config/k250/hr-watch.addr`) and is
+  **never hardcoded** — with no address it REFUSES rather than guess a MAC.
+- **`scripts/hr_modes.py <mode> --cap N`** — seven HR games (`mirror`, `punish`,
+  `earned`, `gate`, `cooldown`, `mixed`, `reverse`) plus `tour`, driven by posting
+  `level` and `speed` messages to a running block (`k250_control.py`). Each mode derives
+  its bands as percentages of a baseline it measures from the wearer's own HR, so it fits
+  the body in front of it — a fixed band only fits one person on one day.
+- **Safety is structural.** `--cap` is required and every level is clamped to it (the
+  driver clamps again); a stale trace holds LOW and never escalates on silence; rest is
+  1% with the link held (not a disconnect); and every mode has a `--secs` deadline.
+- **`tests/test_hr_modes.py`** — no radio and no box: mode bounds against the cap, the
+  MA mapping direction, the acked-vs-refused difference on the control channel, and the
+  HR-trace staleness check.
+- The skill's frontmatter and the "Drive" notes now surface heart-rate play, so a
+  small model reading the skill knows the box can be driven from a pulse.
+
 ## 2.1.1 — far smaller run logs
 
 The box echoes `PW` on every keepalive, so a five-minute run wrote ~2,700
