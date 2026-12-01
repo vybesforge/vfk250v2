@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.5.2 — the direction question moves out of the always-loaded file
+
+SKILL.md is paid for by every model that loads the skill; the references are paid for only
+when someone goes looking. The MA-direction warning went into SKILL.md as fourteen lines,
+which is the wrong side of that line for something a reader only needs when they are
+actually touching the axis.
+
+It is six lines now — the claim, the stakes, the calibration command, and a pointer — and
+the long form (which files assert what, how the claim arose, what changes if it is true)
+lives in `references/protocol.md`.
+
+Measured against 2.3.4, the pushed tree: the always-loaded part is +713 chars (~178 tok)
+and the on-demand part +1615. The increase is the direction warning itself, which is new
+information that did not exist before this session — worth its cost, but not worth paying
+for on every load.
 ## 2.5.1 — the HR games get driven, not just reasoned about
 
 `test_hr_modes` proves the games' maths (bands, PW and MA bounds across a HR sweep) and

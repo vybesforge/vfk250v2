@@ -1,7 +1,7 @@
 ---
 name: vfk250
 description: "Use when driving a Kink K250-4S e-stim box over BLE — single or dual channel, with heart-rate monitoring and games."
-version: 2.5.1
+version: 2.5.2
 author: vybesforge
 license: Apache-2.0
 platforms: [linux, macos, windows]
@@ -197,18 +197,12 @@ IDLE → safe to launch (or make one direct probe). BUSY/CONFLICT → report the
 - **v2 firmware only.** PW is the percent itself (×1) — verified on the box's LCD 2026-12-01 (writing 30 shows 30 %) — MA apexes at 100 with the direction still unresolved (below), PA writes are refused (the pattern is set by hand on the box). Any non-2.x major → the driver refuses, as does a missing `FV`. Details: `references/protocol.md`.
 - Plug status is **CA**, which must be requested explicitly (`{"CA": ""}`) — it is not in read-all. **PA slots lie**: verified live `CA=['Active','Active',...]` while `PA=['Rhythm',"UNPLUG'D",...]`.
 - **On v2 firmware the `PA` pattern NAME is unreadable too.** Every slot reports `Rhythm` no matter which pattern is actually selected on the box — verified 2026-11-20 on fw `2.00.09` (box set to another pattern by hand, `PA[0]` still `Rhythm`). So `PA` can confirm neither plug state nor the chosen pattern. Never treat a `Rhythm` reading as "the box is on Rhythm", and never use it to verify the wearer's selection — ask them.
-- **The MA (character) axis — one open question, and it must not be guessed.**
-  The ENGINE's axis is `0..ma_top` (2500 — the launcher passes it as `--frequency`),
-  and **0 is the buzziest end** while the top is the slow, heavy one. Every pattern
-  docstring, the wearer's old limits note and his own scene notes all agree on that.
-  What the BOX's v2 axis does is **unresolved**: `hr_modes.py`, `k250_control.py`,
-  `hr-play.md` and `test_hr_modes` assert that v2 flipped it (higher = faster), but
-  nothing in this tree or in the backups records a measurement — the claim appeared
-  during the v2 port, and the direction the code has always written is the v1 one. If
-  v2 really did flip, `ma()` has to invert what it sends or all 65 patterns run
-  backwards (one line, in `ma()`). **Settle it by feel before writing a direction
-  anywhere:** `--pattern map` steps MA from 0 to the top of the axis and prints each
-  step, so the wearer can just say which end buzzes.
+- **The MA direction is NOT settled — never state one as fact.** The ENGINE's axis is
+  `0..ma_top`, 0 = the buzziest end, and all 65 patterns are written that way. Whether the
+  BOX's v2 axis runs the same way is unresolved: v2-era comments claim it flipped (higher =
+  faster) with no measurement behind them. If it did, `ma()` must invert or every pattern
+  runs backwards. Settle it by feel — `--pattern map` steps MA 0 -> the top of the axis and
+  the wearer says which end buzzes. Stakes + detail: `references/protocol.md`.
 - `MP` is the box's own master cap (L-05..L-100) and limits every channel regardless of software. Ask the wearer what it is set to; don't assume.
 - BlueZ wedge after a crashed scan (`org.bluez.Error.InProgress`): full `bluetoothctl power off && bluetoothctl power on` cycle; the HCI number can re-enumerate.
 - **Windows**: there is no BlueZ to wedge. Ownership comes from the CIM process list, and "is the box connected" from `Get-PnpDevice -PresentOnly -Class Bluetooth` — a Bluetooth PnP node exists only while the peripheral is CONNECTED, so that listing is the live-link signal (the host's own controllers/enumerators are present too and never match `Kx250`). A non-paired Web Bluetooth link is invisible to it. `k250_play2.py` installs its SIGINT/SIGTERM handlers via `signal.signal` (asyncio's `add_signal_handler` is unsupported on Windows), and `k250_stop.py` terminates pattern processes — `TerminateProcess` runs no exit handler, which is why the `PW=0` writes that follow it are the ones that matter.

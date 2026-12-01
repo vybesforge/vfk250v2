@@ -54,6 +54,29 @@ and character pins at the top while power keeps moving. A caller can send `box_m
   therefore confirm neither plug state nor the chosen pattern — ask the wearer.
 - `AC=n` is refused while channel n is unplugged.
 
+## The MA (character) direction is UNRESOLVED — do not assert one
+
+The ENGINE's axis is `0..ma_top` (2500; the launcher passes it as `--frequency`), and
+**0 is the buzziest end** while the top is the slow, heavy one. Every pattern docstring,
+the wearer's older limits note and his own scene notes ("MA low = smooth and buzzy") agree.
+
+What the BOX's v2 axis does is **not settled**. `hr_modes.py`, `k250_control.py`,
+`hr-play.md` and `test_hr_modes` all assert that v2 flipped it — a higher box MA being a
+FASTER stroke. Nothing in this repository or in any backup records a measurement: the claim
+appeared during the v2 port, and the direction the code has always written is the v1 one
+(where MA was a beat PERIOD, so a LOW value was the fast end).
+
+The two answers are not equivalent:
+
+- if v2 did **not** flip, the code is right as it stands;
+- if v2 **did** flip, `ma()` must invert what it sends (one line) or all 65 patterns run
+  backwards, and `hr_modes`' `mixed` / `reverse` blurbs — the only two that name a MA
+  direction — are the ones whose language is wrong.
+
+Settle it on the box, by feel, before writing a direction anywhere: `--pattern map` holds
+power flat and steps MA from 0 to the top of the axis in 20 printed steps, so the wearer
+can just say which end buzzes. The answer belongs in this section.
+
 ## Connection lifecycle notes
 
 - The box advertises only while awake with the LCD on (Options → Remote App
