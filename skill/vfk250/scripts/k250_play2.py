@@ -249,6 +249,48 @@ async def _zero_reported(k, chans, tries: int = 3) -> bool:
     return True
 
 
+async def _play_waves(pl, chans, names, bases, peaks) -> None:
+    """Run the wave(s) for the run's remaining time, swapping ch1's live.
+
+    A `pattern` command sets `pl.pattern_next`; THIS loop is the only thing that
+    consumes it. The driver used to `gather()` the pattern coroutines and ignore a
+    swap entirely, so `pattern NAME` acked and logged while the wave never changed.
+    The session clock is the deadline: a swap changes only what runs for the time
+    that is left, and never restarts the run. Raises whatever a wave raised.
+    """
+    while not pl.stop and not pl.expired():
+        left = max(0.0, pl.deadline - time.time())
+        if left <= 0:
+            break
+        tasks = [
+            asyncio.create_task(
+                PATTERNS[names[i]](ChanView(pl, chans[i]), bases[i], peaks[i], left)  # type: ignore[arg-type]
+            )
+            for i in range(len(chans))
+        ]
+        while (not any(t.done() for t in tasks) and not pl.stop
+               and not pl.expired() and not pl.pattern_next):
+            await asyncio.sleep(0.05)
+        if pl.pattern_next and not pl.stop and not pl.expired():
+            names[0], pl.pattern_next = pl.pattern_next, None
+            for t in tasks:
+                t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            left = max(0.0, pl.deadline - time.time())
+            log(f"PLAY {names[0]} base={bases[0]}% peak={peaks[0]}% "
+                f"secs={left:.0f}  (swapped live)")
+            continue
+        # a wave finished on its own (or raised): cancel the rest and surface a
+        # REAL error; otherwise the run simply ended its full length
+        for t in tasks:
+            t.cancel()
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        for r in results:
+            if isinstance(r, BaseException) and not isinstance(r, asyncio.CancelledError):
+                raise r
+        break
+
+
 async def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("pattern", help="channel-1 pattern name (see k250_play.py --list)")
@@ -416,13 +458,22 @@ async def main() -> int:
                 signal.signal(sig, sigint)
 
         log(f"PLAY {a.pattern} base={a.base}% peak={a.peak}% secs={a.secs} (ch1)")
-        tasks = [PATTERNS[a.pattern](ChanView(pl, 0), a.base, a.peak, a.secs)]  # type: ignore[arg-type]
+        chans = [0] + ([1] if dual else [])
+        names = [a.pattern] + ([a.pattern2] if dual else [])
+        bases = [a.base] + ([a.base2] if dual else [])
+        peaks = [a.peak] + ([a.peak2] if dual else [])
         if dual:
             log(f"PLAY {a.pattern2} base={a.base2}% peak={a.peak2}% secs={a.secs} (ch2)")
-            tasks.append(PATTERNS[a.pattern2](ChanView(pl, 1), a.base2, a.peak2, a.secs))  # type: ignore[arg-type]
         rc = 0
         try:
-            await asyncio.gather(*tasks)
+            await _play_waves(pl, chans, names, bases, peaks)
+        except Exception as e:
+            # A pattern dies mid-run when the BLE link drops (a write raises). The
+            # shutdown below still zeroes the box — but the process must exit on the
+            # ZERO contract (0 / 4), not a raw traceback a caller reads as "the code
+            # is broken". Name what stopped it; the finally sets the code from
+            # whether the box confirmed zero.
+            log(f"!! pattern stopped early: {e.__class__.__name__}: {e}")
         finally:
             ctl.cancel()
             pl.stop = True

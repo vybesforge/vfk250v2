@@ -200,7 +200,8 @@ def main(argv=None) -> int:
         if a.auto:
             ma = -1.0                       # the driver's "release the lock" signal
         elif a.n is None:
-            print("speed needs a value (0..10000, higher = slower beat) or --auto",
+            print("speed needs a value (driver axis 0..10000; on v2 a HIGHER value = "
+                  "higher box MA = a FASTER stroke) or --auto",
                   file=sys.stderr)
             return 2
         else:

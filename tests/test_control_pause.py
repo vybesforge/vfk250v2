@@ -21,6 +21,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "skill", "vfk250", "scripts"))
@@ -356,6 +357,48 @@ async def test_dual_player_ma_fans_out():
     check("no live channels falls back to channel wire 0", calls == [(0, 50.0)], str(calls))
 
 
+async def test_pattern_swap_is_consumed():
+    print("\npattern swap: the driver CONSUMES pattern_next (not just acks it)")
+    ran = []
+
+    class FakePl:
+        stop = False
+        pattern_next: object = None
+
+        def __init__(self):
+            self.deadline = time.time() + 5.0
+
+        def expired(self):
+            return time.time() > self.deadline
+
+    def wave(nm):
+        async def _w(*a, **k):
+            ran.append(nm)
+            while True:
+                await asyncio.sleep(0.02)
+        return _w
+
+    orig_p, orig_cv = play2.PATTERNS, play2.ChanView
+    play2.PATTERNS = {"A": wave("A"), "B": wave("B")}
+    play2.ChanView = lambda pl, ch: object()
+    pl = FakePl()
+    task = asyncio.create_task(play2._play_waves(pl, [0], ["A"], [10.0], [30.0]))
+    try:
+        await asyncio.sleep(0.25)
+        check("the initial wave (A) is running", ran == ["A"], str(ran))
+        pl.pattern_next = "B"                       # a live `pattern B`
+        await asyncio.sleep(0.25)
+        check("the swapped wave (B) ACTUALLY ran — not just acked", "B" in ran, str(ran))
+    finally:
+        play2.PATTERNS, play2.ChanView = orig_p, orig_cv
+        pl.stop = True
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
 async def main():
     test_control_file_roundtrip()
     await test_pause_holds_zero()
@@ -367,6 +410,7 @@ async def main():
     await test_pattern_swap()
     await test_failed_command_does_not_deafen_the_channel()
     await test_dual_player_ma_fans_out()
+    await test_pattern_swap_is_consumed()
     test_nobody_listening()
 
     print()
