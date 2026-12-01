@@ -1,5 +1,35 @@
 # Changelog
 
+## 2.5.3 — a manual describes the box as it is now
+
+Old and no-longer-relevant material is not free: it is paid for on every load, and it can
+be *wrong* in a way that costs more than saying nothing.
+
+**`docs/OPERATING.md` is deleted — 119 lines.** It was a hand-maintained second copy of
+SKILL.md, referenced by nothing in the repository, and it had already drifted into
+contradicting the primary manual: it stated the MA direction as fact ("higher = faster") on
+the exact axis SKILL.md now carries as unresolved, and it still pointed at `bin/` paths the
+wrappers have never lived in. A second manual is a second thing to keep true, and this one
+was not.
+
+**SKILL.md carries no receipts, no dates and no v1-relative notation.** "verified on the
+box's LCD 2026-12-01", "verified 2026-11-20 on fw 2.00.09" and "PW is the percent itself
+(×1)" all came out of the always-loaded file. The receipts still exist — in
+`references/protocol.md`, which is where a reader who wants provenance can pay for it. The
+`×1` only ever meant anything relative to v1's ×100.
+
+**The two `PA` bullets became one.** "PA slots lie" and "the PA pattern name is unreadable"
+are the same lesson, and the merged bullet keeps the load-bearing half (only `CA` is
+authoritative, and it is not in read-all).
+
+**The Windows paragraph lost its duplicate.** A full paragraph on CIM/PnP probes sat in
+SKILL.md *and* in `protocol.md`. SKILL.md gets one line and a pointer; the two Windows-only
+dev notes that were in neither (the `signal.signal` handler, `TerminateProcess` running no
+exit handler) moved into `protocol.md` so nothing was lost.
+
+Net: the always-loaded file is **94 chars SMALLER than before this session** while carrying
+new information it did not have, and the whole intake surface is +1875 chars — all of it in
+the on-demand references.
 ## 2.5.2 — the direction question moves out of the always-loaded file
 
 SKILL.md is paid for by every model that loads the skill; the references are paid for only

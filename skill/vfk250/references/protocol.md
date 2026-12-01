@@ -94,3 +94,7 @@ can just say which end buzzes. The answer belongs in this section.
   `system_profiler SPBluetoothDataType`). On Windows a Bluetooth PnP node exists
   only while the peripheral is CONNECTED, so that listing is the live-link signal;
   a non-paired Web Bluetooth link is invisible to it.
+- Windows-only detail worth having: `k250_play2.py` installs its SIGINT/SIGTERM handlers
+  through `signal.signal` (asyncio's `add_signal_handler` is unsupported there), and
+  `k250_stop.py` terminates pattern processes with `TerminateProcess` — which runs no exit
+  handler at all, so the explicit `PW=0` writes that follow it are the ones that matter.
