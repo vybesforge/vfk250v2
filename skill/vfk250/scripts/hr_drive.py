@@ -116,37 +116,51 @@ class Loop:
         except Exception as e:
             self.log(f"control write failed: {e}")
 
+    async def _hold(self, c) -> None:
+        """Subscribe to HR on an open client and hold the link until it drops."""
+
+        def cb(_, data: bytearray) -> None:
+            self.last_hr = parse_hr(data)
+            self.last_hr_at = time.time()
+            self.write_trace(self.last_hr)
+
+        self.log("strap connected — HR streaming")
+        await c.start_notify(HR_CHR, cb)
+        while c.is_connected:
+            await asyncio.sleep(2)
+        self.log("strap disconnected — reconnecting")
+
     async def read_hr(self) -> None:
         from bleak import BleakClient, BleakScanner
         addr = resolve_addr()
         while True:
             try:
-                # DISCOVER, then connect by the FOUND object. Connecting by raw
-                # address makes BlueZ re-resolve an address the watch only advertises
-                # intermittently, so it fails "device not found" even right after a
-                # scan saw it. The address file still pins WHICH strap (never a guess)
-                # and is tried first; the Heart-Rate advertiser is the fallback for
-                # when that address has re-rolled.
+                # Two ways the strap is reachable, and they need different first
+                # moves. (1) Already CONNECTED — a held bluetoothctl discovery+connect
+                # is what gets a Garmin watch to accept at all — so its BlueZ object
+                # exists: connect BY ADDRESS, no scan, which also avoids clashing with
+                # a discovery already running. (2) Advertising but not connected:
+                # discover it first. The address file pins WHICH strap either way, so
+                # this never guesses a MAC.
                 self.log(f"looking for the strap (...{addr[-5:]}) ...")
-                dev = await BleakScanner.find_device_by_address(addr, timeout=6)
-                if dev is None:
-                    dev = await BleakScanner.find_device_by_filter(_hr_advert, timeout=12)
+                try:
+                    async with BleakClient(addr, timeout=15) as c:
+                        self.log("strap already connected — attaching")
+                        await self._hold(c)
+                    await asyncio.sleep(5)
+                    continue
+                except Exception as e:
+                    self.log(f"not already connected ({type(e).__name__}) — scanning")
+                dev = await BleakScanner.find_device_by_filter(_hr_advert, timeout=12)
                 if dev is None:
                     raise RuntimeError("no Heart-Rate advertiser found "
                                        "(Broadcast HR off, or the watch is asleep)")
+                if dev.address.upper() != addr.upper():
+                    self.log(f"note: found {dev.address[-5:]} not the pinned {addr[-5:]}"
+                             " — the watch re-rolled its random address")
                 self.log(f"connecting to {dev.name or '?'} (...{dev.address[-5:]}) ...")
-                async with BleakClient(dev, timeout=20) as c:
-                    self.log("strap connected — HR streaming")
-
-                    def cb(_, data: bytearray) -> None:
-                        self.last_hr = parse_hr(data)
-                        self.last_hr_at = time.time()
-                        self.write_trace(self.last_hr)
-
-                    await c.start_notify(HR_CHR, cb)
-                    while c.is_connected:
-                        await asyncio.sleep(2)
-                self.log("strap disconnected — reconnecting")
+                async with BleakClient(dev, timeout=25) as c:
+                    await self._hold(c)
             except Exception as e:
                 self.log(f"strap error: {e} — retrying in 5s")
             await asyncio.sleep(5)

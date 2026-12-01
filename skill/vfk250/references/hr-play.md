@@ -4,12 +4,13 @@
 `speed` (MA) to a RUNNING block over the control channel. One process holds the watch link, one drives
 the box — never two watch connections, never a second BLE client. No env-var map, no FIFO.
 
-## The recipe (three commands)
+## The recipe (four commands — the order is load-bearing)
 
 ```bash
-python3 scripts/run_block.py --cap CAP --level L --secs S --pattern flat          # 1. the block (first)
-python3 scripts/hr_drive.py --trace ~/.cache/k250/hr-live.jsonl --feed-only       # 2. the HR feed (no box)
-python3 scripts/hr_modes.py <mode> --cap CAP --secs S                             # 3. the game
+python3 scripts/run_block.py --cap CAP --level L --secs S --pattern tide      # 1. the block (FIRST)
+python3 scripts/hr_link.py                                                    # 2. the strap (background it)
+python3 scripts/hr_drive.py --trace ~/.cache/k250/hr-live.jsonl --feed-only   # 3. the HR feed (no box)
+python3 scripts/hr_modes.py <mode> --cap CAP --secs S                         # 4. the game
 ```
 
 `--cap` and `--secs` are REQUIRED — a mode with no deadline is a runaway on a person. `hr_modes`
@@ -27,19 +28,38 @@ Direction is baked into the mode — you do NOT set a `DIR`.
 | `reverse` | power DOWN and strokes SLOW as HR climbs (pure inverted edging) |
 | `tour` | all of the above back to back |
 
-## Wire the strap (feed-only)
+## Wire the strap — `hr_link.py` (one command, then leave it running)
 
-`hr_drive.py --feed-only` streams `{"hr":N,"t":...}` JSONL to the trace and NEVER touches the box.
+A Garmin in Broadcast HR advertises `0x180D` fine, but plain "scan then connect" fails
+`device 'dev_..' not found` — and now and then it *works*, which makes it look flaky instead of wrong.
+The cause is structural, so retrying harder never fixes it:
+
+- **BlueZ DELETES a non-bonded device the moment discovery stops.** The connect always races that
+  deletion and usually loses. With discovery held ON it connects every time — and stopping discovery
+  afterwards drops the link again. `hr_link.py` keeps a `bluetoothctl` session alive holding both,
+  and reconnects if the watch's broadcast sleeps.
+- **Do NOT link the strap before the block.** A held discovery owns the adapter, and the block's own
+  scan then fails `InProgress`. `hr_link.py` REFUSES when no block is running, because getting this
+  order backwards costs a whole debugging session.
+
+```bash
+python3 scripts/run_block.py --cap CAP --level L --secs S --pattern tide      # 1. BLOCK FIRST
+python3 scripts/hr_link.py                                                    # 2. background it
+python3 scripts/hr_drive.py --trace ~/.cache/k250/hr-live.jsonl --feed-only   # 3. attaches by address
+python3 scripts/hr_modes.py <mode> --cap CAP --secs S                         # 4. the game
+```
+
+`hr_link.py --check` reports `LINKED` / `not linked` and is safe to run at any time.
 
 - The watch MAC is per-wearer: `K250_HR_ADDR` (or old `GARMIN_HR_ADDR`), else one MAC in
   `~/.config/k250/hr-watch.addr`. With none it REFUSES — never guess a MAC.
-- Advertising is **intermittent**: connect fails `device not found` several times before it lands; the
-  watch also stops advertising once CONNECTED and again when its Broadcast-HR toggle sleeps (~10 min).
-  **Retry every ~5 s with a SHORT connect timeout (≤15 s), and log every attempt.**
-- A scan with no `0x180D` advertiser = the watch is NOT broadcasting → re-arm **Broadcast Heart Rate**
-  on the watch (Settings → Sensors & Accessories). It cannot be done remotely.
-- Nothing `Connected`, no driver, yet every connect fails → power-cycle the radio
-  (`bluetoothctl power off/on`, 3×): a stale link wedges the adapter behind a healthy `Powered: yes`.
+- `hr_drive` tries the ADDRESS first (the strap is already connected, so no scan is needed and it must
+  not fight `hr_link`'s discovery); only if that fails does it scan for a `0x180D` advertiser.
+- No `0x180D` advertiser anywhere = the watch is not broadcasting → re-arm **Broadcast Heart Rate**
+  (Settings → Sensors & Accessories), screen awake. It cannot be done remotely. Phone Bluetooth OFF
+  helps; an active Garmin Connect link competes for the watch.
+- Radio wedged (`Powered: yes`, nothing connects): `bluetoothctl power off/on` ×3 — that drops the BOX
+  link too, so re-run the block afterwards.
 
 ## Safety (structural — do not defeat)
 

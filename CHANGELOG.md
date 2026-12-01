@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.3.0 — the strap link is one command, and it is honest about the order
+
+Wiring a Garmin in Broadcast HR was a trap. It advertises `0x180D` happily, but plain
+"scan then connect" fails `device 'dev_..' not found` — BlueZ DELETES a non-bonded device
+the moment discovery stops, so the connect always races that deletion. It also *sometimes*
+works, which reads as flakiness rather than as a structural race that retrying can't win.
+
+`scripts/hr_link.py` encodes the fix: hold discovery ON, keep a `bluetoothctl` session alive
+to hold the link, and reconnect when the watch's broadcast sleeps. It REFUSES when no block
+is running, because a held discovery owns the adapter and makes the block's own scan fail
+`InProgress` — so the order (**block first, strap second**) is load-bearing, and the helper
+enforces it instead of documenting it and hoping.
+
+Two bugs the HR path was hiding behind, both fixed:
+
+- `link_status` counted `hr_drive.py` as a BOX driver, so a running HR feed read as `BUSY`
+  and the launcher refused the very block the feed exists to serve (and the ordering became
+  fragile in the other direction too).
+- `hr_drive` connected by raw address (the losing race). It now tries the **address first**
+  — the strap is already connected, so no scan is needed and it must not fight `hr_link`'s
+  discovery — and only falls back to scanning for a `0x180D` advertiser.
+
+`SKILL.md` carries the four-step ordered recipe; `references/hr-play.md` carries the why.
+New `tests/test_hr_link.py` pins the order guard so it can't rot.
+
 ## 2.2.1 — leaner HR docs
 
 The heart-rate guidance moves out of `SKILL.md` into `references/hr-play.md`. The
