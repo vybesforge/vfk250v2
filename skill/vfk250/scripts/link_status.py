@@ -217,7 +217,9 @@ def snapshot(runtime=None, proc=Path('/proc'), connected=None, now=None):
     controllers = list(drivers)
     result = {'drivers': drivers, 'controller_count': len(controllers),
               'platform': sys.platform, 'process_listing_ok': procs_ok,
-              'power': 'UNKNOWN: read-all does not report PW; a link is not proof of output'}
+              'power': 'NOT READ HERE (this never touches BLE). PW is absent from a read-all, '
+                       'but a driver can read it: an empty PW payload returns the selected '
+                       "channel's live level. A link alone is still not proof of output."}
     try:
         pid = int((runtime / 'ctl.pid').read_text().strip())
     except (OSError, ValueError):

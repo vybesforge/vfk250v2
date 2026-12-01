@@ -5,8 +5,10 @@ Designed to be safe to run at any time, including while a pattern is playing:
 first kills any running pattern process (so it can't re-send power), then
 connects and writes PW=0 to every channel the box reports as plugged in.
 
-The stop is CONFIRMED only when the box echoes PW=0 (a write echo is the only
-witness — PW never appears in a read-all). Exit 0 = confirmed zero; exit 1 =
+The stop is CONFIRMED only when the BOX REPORTS zero. That is a read, not a write echo:
+`PW` is absent from a read-all, but an empty `PW` payload returns the selected channel's
+live level, so each channel is asked before anything is written to it — and asked again
+after. Exit 0 = confirmed zero; exit 1 =
 NOT confirmed (box unreachable, or it never reported zero) — the caller must
 treat that as UNSAFE, because the box may still be energised.
 """
@@ -149,38 +151,42 @@ async def main():
             chans = [i for i, s in enumerate(ca)
                      if str(s).strip().lower() != "unplugged"] or list(range(4))
 
-        # Zero AND confirm each channel, one at a time. A PW echo carries no
-        # channel id, so the AC select is what makes the report attributable to
-        # that channel — confirming only the last one would leave a two-channel
-        # stop unproven on the other. Re-sending PW=0 can never raise power, so
-        # retrying while we wait is safe; no FRESH report at all is UNCONFIRMED.
+        # Confirm each channel, one at a time, by ASKING the box what it is at.
+        #
+        # PW carries no channel id, so the AC select is what makes the answer attributable
+        # to that channel; confirming only the last one would leave a two-channel stop
+        # unproven on the other. And the answer must be the box's OWN state: an echo of our
+        # write says the write landed, not that anything is at zero. So: ask first (it may
+        # already be at zero and need no write at all), and if it is not zero, write zero
+        # and ask AGAIN. Re-sending PW=0 can never raise power, so retrying is safe; no
+        # answer at all is UNCONFIRMED.
         unconfirmed = []
+        how = {}
         for ch in chans:
-            ok_ch = False
+            confirmed_by = None
             for _ in range(3):
                 await k.send({"AC": str(ch)})
                 await asyncio.sleep(0.05)
-                seen = k.pw_seen
-                await k.send({"PW": "0"})
-                for _ in range(15):
-                    if k.pw_seen > seen and k.pw_last is not None:   # a fresh report
-                        try:
-                            ok_ch = float(k.pw_last) == 0.0
-                        except (TypeError, ValueError):
-                            ok_ch = False
-                        break
-                    await asyncio.sleep(0.1)
-                if ok_ch:
+                if await k.read_pw() == 0.0:
+                    confirmed_by = "read"
                     break
-            if not ok_ch:
+                await k.send({"PW": "0"})
+                await asyncio.sleep(0.05)
+                if await k.read_pw() == 0.0:
+                    confirmed_by = "zeroed, then read"
+                    break
+            if confirmed_by is None:
                 unconfirmed.append(ch + 1)
+            else:
+                how[ch + 1] = confirmed_by
         if unconfirmed:
             print(f"STOP UNCONFIRMED on channel(s) {unconfirmed} — IT MAY STILL BE ENERGISED!\n"
                   f"  Get to it physically and hold any knob for 2 seconds to power it off.",
                   flush=True)
             return 1
-        print(f"STOPPED: PW=0 confirmed by the box on channels {[c + 1 for c in chans]}",
-              flush=True)
+        detail = "; ".join(f"[{c}] {m}" for c, m in how.items())
+        print(f"STOPPED: PW=0 confirmed by the box on channels {[c + 1 for c in chans]}"
+              f"  ({detail})", flush=True)
         return 0
     return 0
 

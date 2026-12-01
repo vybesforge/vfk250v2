@@ -187,34 +187,31 @@ def _ch_active(ca, i: int) -> bool:
 
 
 async def _zero_reported(k, chans, tries: int = 3) -> bool:
-    """True only when the BOX reports PW=0 on EVERY channel we drove.
+    """True only when the BOX REPORTS PW=0 on EVERY channel we drove.
 
-    A write echo is the only witness (PW never appears in a read-all) and it
-    carries no channel id — so each channel is selected, zeroed and confirmed in
-    turn. Confirming only the last one would leave a second channel unproven.
+    Each channel is selected, then ASKED -- `read_pw()` sends the empty `PW` payload the
+    box answers with the live level of the selected channel, which is a read and not a
+    write echo. If it is not zero, we write zero and ask again. So a `True` here means
+    "the box says it is at zero", which is what a stop is supposed to mean; an accepted
+    write would only mean "we sent zero".
 
-    The wait is on a FRESH report (`pw_seen` advancing), so a value already
-    sitting in `last` can neither satisfy the check nor fail it, and two reports
-    arriving together cannot hide the zero. A non-zero answer is retried rather
-    than believed: the box holds its last power, so one old reading is noise —
-    but it is not proof either. Re-sending PW=0 can never raise power.
+    `PW` carries no channel id, so the AC select is what makes the answer attributable —
+    confirming only the last channel would leave a second one unproven. Every read snapshots
+    `pw_seen` and waits for it to advance, so a value already sitting in `last` can neither
+    satisfy the check nor fail it. Re-sending PW=0 can never raise power.
     """
     for ch in chans:
         ok = False
         for _ in range(tries):
             await k.send({"AC": str(ch)})
             await asyncio.sleep(0.05)
-            seen = k.pw_seen
+            if await k.read_pw() == 0.0:
+                ok = True
+                break
             await k.send({"PW": "0"})
-            for _ in range(15):
-                if k.pw_seen > seen and k.pw_last is not None:
-                    try:
-                        ok = float(k.pw_last) == 0.0
-                    except (TypeError, ValueError):
-                        ok = False
-                    break
-                await asyncio.sleep(0.1)
-            if ok:
+            await asyncio.sleep(0.05)
+            if await k.read_pw() == 0.0:
+                ok = True
                 break
         if not ok:
             return False

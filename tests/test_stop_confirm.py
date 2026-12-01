@@ -2,8 +2,9 @@
 """The stop tool must PROVE zero, per channel, from the box's own reports.
 
 A stop that says "STOPPED" because it sent the command is the failure this guards
-against. `PW` never appears in a read-all, so a write echo is the only witness —
-and a PW echo carries no channel id, which is why each channel is selected, zeroed
+against. `PW` is absent from a read-all, but the box ANSWERS when asked for it on its
+own -- so the confirmation is a READ of the box's live level, not an echo of our write.
+A PW reply carries no channel id, which is why each channel is selected, zeroed
 and confirmed in turn. Confirming only the last channel leaves the other unproven.
 
 Drives the REAL `k250_stop.main()` against a stub BLE client; no radio, no box.
@@ -34,16 +35,20 @@ import k250_stop as S                        # noqa: E402
 
 
 class FakeClient:
-    """A box that echoes its writes back. Configure via the class attrs.
+    """A box with a per-channel LEVEL, answering reads and writes the way the real one does.
 
-    ca       - the channel-status array the box reports
-    mode     - "echo" (answer the written PW), "silent" (no PW report at all),
-               "wrong" (always answer 3 regardless)
-    pw_for   - {channel_index: value} to answer something else for a channel
+    ca     - the channel-status array the box reports
+    mode   - "echo" (normal), "silent" (never answers PW at all), "wrong" (answers 3 always)
+    level  - {channel_index: current level}: an empty PW payload READS it, a numeric one
+             writes it. Seeding a non-zero level is how a test checks that a stop actually
+             brings an energised channel down rather than assuming it started at zero.
+    stuck  - {channel_index: value}: a channel that never comes down. Reads and echoes both
+             keep saying that value, so a stop must report it unconfirmed.
     """
     ca = ["Active", "Unplugged", "Unplugged", "Unplugged"]
     mode = "echo"
-    pw_for = {}
+    level = {}
+    stuck = {}
 
     def __init__(self, *a, **k):
         self.cb = None
@@ -69,9 +74,16 @@ class FakeClient:
             if FakeClient.mode == "silent":
                 return
             if FakeClient.mode == "wrong":
-                val = 3
-            else:
-                val = FakeClient.pw_for.get(self.sel, int(obj["PW"]))
+                self.cb(None, json.dumps({"PW": 3}).encode())
+                return
+            if self.sel in FakeClient.stuck:
+                self.cb(None, json.dumps({"PW": FakeClient.stuck[self.sel]}).encode())
+                return
+            if obj["PW"] == "":                      # a READ: report the live level
+                val = FakeClient.level.get(self.sel, 0)
+            else:                                    # a WRITE: the box takes it
+                val = int(obj["PW"])
+                FakeClient.level[self.sel] = val
             self.cb(None, json.dumps({"PW": val}).encode())
 
 
@@ -104,7 +116,7 @@ def drive(**kw):
     finally:
         S.find, S.BleakClient, S.kill_players, asyncio.sleep = saved
         FakeClient.ca = ["Active", "Unplugged", "Unplugged", "Unplugged"]
-        FakeClient.mode, FakeClient.pw_for = "echo", {}
+        FakeClient.mode, FakeClient.level, FakeClient.stuck = "echo", {}, {}
     return rc, buf.getvalue()
 
 
@@ -131,9 +143,17 @@ def main():
     check("box answers non-zero -> UNCONFIRMED", "UNCONFIRMED" in out)
     check("box answers non-zero -> never claims success", "confirmed by the box" not in out)
 
-    # THE PER-CHANNEL CASE: two channels live, ch1 reports zero, ch2 does not.
+    # AN ENERGISED CHANNEL: the box is at 30 and takes writes. The stop must READ that it
+    # is not at zero, bring it down, and confirm by reading again -- not by trusting the
+    # echo of its own write.
+    rc, out = drive(level={0: 30})
+    check("an energised channel -> exit 0", rc == 0, f"exit={rc}")
+    check("an energised channel -> zeroed, then confirmed by reading",
+          "zeroed, then read" in out, out.strip()[:120])
+
+    # THE PER-CHANNEL CASE: two channels live, ch1 reads zero, ch2 will not come down.
     rc, out = drive(ca=["Active", "Active", "Unplugged", "Unplugged"],
-                    pw_for={1: 5})
+                    stuck={1: 5})
     check("two channels, one unconfirmed -> exit 1", rc == 1, f"exit={rc}")
     check("two channels -> names the unconfirmed channel", "channel(s) [2]" in out, out.strip()[:80])
     check("two channels -> does NOT claim success", "confirmed by the box" not in out)

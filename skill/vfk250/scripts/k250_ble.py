@@ -11,6 +11,7 @@ import asyncio
 import json
 import os
 import sys
+import time
 
 # bleak is imported INSIDE the functions that touch the radio. It costs ~76 ms to
 # import, and everything that only wants to read something — `--list`,
@@ -143,6 +144,32 @@ class K250:
                 print(f"STATE: (previous {lane} repeated x{self._repeat[lane]})",
                       flush=True)
                 self._repeat[lane] = 0
+
+    async def read_pw(self, timeout: float = 1.5):
+        """ASK the box what the SELECTED channel's power is. float, or None on silence.
+
+        `PW` is not in a read-all, which is why a write echo used to be the only witness
+        for a stop. It IS readable on request: an empty payload is exactly what a read-all
+        already sends, and the box answers with the LIVE level of the channel selected by
+        `AC`. Verified on the box 2026-12-01 -- a level set by hand, which no software had
+        written, came back as `{"PW": 18}`.
+
+        The reply is the box's own state, not an echo of anything we sent, and reading can
+        never raise power. So this is safe to ask at any time, including while confirming a
+        stop: "we sent zero" and "it is at zero" are different claims, and only one of them
+        is what a stop is supposed to mean.
+        """
+        seen = self.pw_seen
+        await self.send({"PW": ""})
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            if self.pw_seen > seen and self.pw_last is not None:
+                try:
+                    return float(self.pw_last)
+                except (TypeError, ValueError):
+                    return None
+            await asyncio.sleep(0.05)
+        return None
 
     async def send(self, obj: dict):
         payload = json.dumps(obj, separators=(",", ":")).encode()

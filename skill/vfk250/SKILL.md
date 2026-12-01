@@ -1,7 +1,7 @@
 ---
 name: vfk250
 description: "Use when driving a Kink K250-4S e-stim box over BLE — single or dual channel, with heart-rate monitoring and games."
-version: 2.5.4
+version: 2.6.0
 author: vybesforge
 license: Apache-2.0
 platforms: [linux, macos, windows]
@@ -190,7 +190,7 @@ listening".
 python3 scripts/link_status.py
 ```
 
-IDLE → safe to launch (or make one direct probe). BUSY/CONFLICT → report the existing owner and do nothing. A stale cache is not live evidence; a link is not proof of output.
+IDLE → safe to launch (or make one direct probe). BUSY/CONFLICT → report the existing owner and do nothing. A stale cache is not live evidence, and a link is not proof of output — but the box will TELL you if asked: an empty `PW` payload (`read_pw()`) returns the live level of the selected channel. It is only absent from a read-all.
 
 ## Firmware & protocol traps
 

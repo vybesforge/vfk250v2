@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.6.0 — the box will tell you its power, so a stop can be confirmed by READING it
+
+`PW` is absent from a read-all, and every layer of this project had built on that: the stop path
+confirmed zero from a *write echo* — which its own docstring admitted "is not proof either" — and
+`link_status` reported power as `UNKNOWN: read-all does not report PW; a link is not proof of output`.
+
+It is readable. An empty `PW` payload — exactly what a read-all already sends — returns the LIVE
+level of the channel selected by `AC`. Verified on the box 2026-12-01: a level set by hand on the
+knob, which no software had written, came back as `{"PW": 18}`, and it moved 0 -> 18 with nothing
+written in between. The box does NOT push it: zero notifications while the knob was turned, so it
+is read-on-request only.
+
+- `K250.read_pw()` — asks, and returns the box's own state. Reading can never raise power, so it
+  is safe to ask at any moment.
+- `k250_stop.py` asks each channel BEFORE writing to it (it may already be at zero and need no
+  write at all), and asks AGAIN after zeroing. A confirmation now means "the box says it is at
+  zero" rather than "the box echoed our write", and the output names how each channel confirmed.
+- `k250_play2.py`'s shutdown zero uses the same discipline.
+- `link_status` and SKILL.md stop claiming it cannot be read.
+
+`tests/test_stop_confirm.py`'s fake box is a box with a LEVEL now: an empty payload reads it, a
+numeric one writes it, and a `stuck` channel never comes down. That made room for the case that
+matters — a channel sitting at 30 must be read as non-zero, brought down, and read again: **16
+checks, up from 14**.
+
+Also: `k250_ble` gained the `time` import the new read needs (the suite caught it inside a minute).
+
+**And the BLE surface is mapped** (read-only GATT discovery, same session): ONE vendor service
+`086e0000-7935-0d3a-ca91-bfb0c8c34043` with ONE characteristic
+`086e0001-7935-0d3a-ca91-bfb0c8c34043` (read / write / write-without-response / notify) carrying
+every JSON key — plus the standard GATT and GAP services. There is no second characteristic, so an
+unmapped control like Pulse Adjust is not hiding on one: it is either a JSON key nobody has found
+or not exposed at all.
+
 ## 2.5.4 — one statement about firmware, and one about PA
 
 **Firmware 1.x is mentioned once: it is not supported, and here is the link that fixes it** —
