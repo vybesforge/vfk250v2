@@ -224,9 +224,9 @@ MODES = {
 
 BLURB = {
     "mirror": "MIRROR — one stroke per heartbeat; your pulse IS the beat",
-    "punish": "PUNISH — hold a band around your baseline (±%); drift out and it drops",
-    "earned": "EARNED — stay calm under baseline+12% for 8s to unlock more; spike and lose it",
-    "gate": "GATE — power creeps up; cross baseline+22% and it SLAMS to zero until you settle",
+    "punish": "PUNISH — hold a band around your baseline; drift out and it drops",
+    "earned": "EARNED — stay calm under the threshold to unlock more; spike and lose it",
+    "gate": "GATE — power creeps up; cross the limit and it SLAMS to zero until you settle",
     "cooldown": "COOLDOWN — calmer = softer & slower, tapering to nothing",
     "mixed": "MIXED — power DROPS as HR climbs, but speed RISES (quiet, frantic)",
     "reverse": "REVERSE — power DOWN and strokes SLOW as HR climbs (pure inverted edging)",
@@ -236,6 +236,11 @@ BLURB = {
 def run_mode(name: str, secs: float, cap: float, calib: bool = True, **kw) -> None:
     fn = MODES[name]
     log(f"=== {BLURB[name]} ===")
+    # The blurb is a description, NOT this run's numbers. Print the effective bands
+    # beside it, or a reader (especially a small model) tunes off a default that the
+    # command line overrode.
+    eff = " ".join(f"{k.replace('_', '-')}={v:g}" for k, v in sorted(kw.items()))
+    log(f"  effective: {eff or 'defaults'}  cap={cap:g} secs={secs:g}")
     st: dict = {}
     base = None
     if calib:

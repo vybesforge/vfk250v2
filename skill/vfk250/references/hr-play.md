@@ -17,6 +17,21 @@ python3 scripts/hr_modes.py <mode> --cap CAP --secs S                         # 
 measures a baseline (median of ~6 s of live HR), then proves a driver is listening before it drives.
 Direction is baked into the mode — you do NOT set a `DIR`.
 
+**Steps 2 and 3 are BACKGROUND jobs — start them and leave them.** They are long-lived by design:
+`hr_link` holds the adapter's discovery, `hr_drive` holds the strap link. Foreground them (or wrap
+them in `timeout`) and they exit, the trace goes stale, and the mode aborts with
+`no fresh HR to calibrate`. The feed can take **~40 s** to attach — it retries. A quiet first
+half-minute is normal; a watchdog that kills a process for not having written yet kills it right
+before it starts working.
+
+**Interpreter:** `hr_link` needs only `bluetoothctl`, but `hr_drive` and the box scripts need `bleak`
+— run those with a python that has it (`~/.vfk250/bin/python`, or `VK250_PY`). `hr_drive` refuses
+with a clear message when bleak is missing; before that check it died as
+`Task exception was never retrieved`, which reads as a crash with no stated cause.
+
+**Read `effective:` in the mode's log.** The one-line blurb describes the mode; it does NOT carry this
+run's numbers. `effective: limit-pct=15 … cap=65 secs=120` does.
+
 | mode | what it does |
 |---|---|
 | `mirror` | one stroke per heartbeat; power rides gently with HR |
@@ -76,6 +91,12 @@ python3 scripts/hr_modes.py <mode> --cap CAP --secs S                         # 
   front of it (75 resting vs 95 warmed up).
 - **A band must STRADDLE the baseline** — a floor equal to the baseline punishes a resting wearer;
   widen both ways (e.g. base−8 %..base+18 %).
+- **`gate` fails QUIETLY — check the log, not your assumption.** Its default limit is baseline+22%.
+  If his HR sits *at* his baseline and never climbs, the line is never crossed and the power just walks
+  to the cap with no drama; sit him ON the line and it ping-pongs zero↔low and never builds. The log
+  distinguishes them: `!! GATE CLOSED @ HR n (limit m)` is the slam. **No such line after a run means
+  the threshold was never reached — widen `--limit-pct`, don't shorten the run, and don't report a game
+  that never fired.**
 - **A band wider than his real HR span makes the inversion imperceptible** — he occupies a thin slice of
   a linear ruler `pos=(hr-lo)/(hi-lo)`, so power barely moves. Narrow it to his span (rest ~75, worked
   ~100 ⇒ 70→100). Watch the trace to find both ends.

@@ -237,6 +237,17 @@ def main(argv=None) -> int:
             print(f"error: --cap {cap:g} is not a percent between 0 and 100", file=sys.stderr)
             return 2
 
+    # The feed needs `bleak`. Without it the reader task dies INSIDE asyncio and all you get
+    # is "Task exception was never retrieved" — useless to a person and fatal to a small
+    # model's debugging. Say it plainly instead.
+    try:
+        import bleak  # noqa: F401
+    except ImportError:
+        print("error: this python has no `bleak`, so the strap cannot be read. Run hr_drive "
+              "with a python that has it — the skill's venv, e.g. ~/.vfk250/bin/python "
+              "(or set VK250_PY).", file=sys.stderr)
+        return 2
+
     loop = Loop(trace, feed_only, cap or 100.0, level)
 
     def shutdown(*_):

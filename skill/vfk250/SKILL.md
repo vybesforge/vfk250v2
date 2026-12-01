@@ -1,7 +1,7 @@
 ---
 name: vfk250
 description: "Use when driving a Kink K250-4S e-stim box over BLE — single or dual channel, with heart-rate monitoring and games."
-version: 2.3.0
+version: 2.3.1
 author: vybesforge
 license: Apache-2.0
 platforms: [linux, macos, windows]
@@ -74,13 +74,21 @@ python3 scripts/run_block.py --cap CAP --level LVL --secs SECS --pattern tide
 - Read the log once: expect `PLAY <pattern> base=...%`, `PW` echoes while it runs, and at the end fresh `STATE: {"PW": 0}` lines with `all zeroed (ended)`. Only that fresh zero supports a "stopped/zero" claim.
 - **The log is compact.** Repeated identical `STATE:` lines collapse to one line plus `(previous repeated xN)`, so a five-minute run is ~200 tokens, not ~12,000. **Read it whole — do not `grep` around it.** A `PW: 0` always appears on a change, which is exactly what confirms a stop. `K250_STATE_RAW=1` restores one line per notification if you ever need the raw stream.
 - **Eight patterns are launchable** (the ones with a tuned envelope): `arc`, `compress`, `signature`, `speed_sweep`, `sweep_drop`, `swell`, `tease`, `tide`. The engine ships **66**; the full list is in `references/patterns.md`. To ask at runtime, cheapest first: `scripts/k250_control.py pattern --list`, or read `k250_codec.PATTERN_NAMES` (stdlib-only — the launcher pre-validates against it, so an unknown name is REFUSED before launch).
-- **Heart-rate play — FOUR steps, IN THIS ORDER** (order is load-bearing; why: `references/hr-play.md`):
+- **Heart-rate play — FOUR steps, IN THIS ORDER** (why: `references/hr-play.md`):
   1. `run_block.py ...` — the **block FIRST** (its scan needs the adapter's discovery free).
-  2. `hr_link.py` — background it; holds the strap link and prints `STRAP LINKED` (REFUSES if no block).
-  3. `hr_drive.py --trace F --feed-only` — attaches by address; writes the HR trace.
-  4. `hr_modes.py <mode> --cap N --secs S` — the game: seven modes `mirror punish earned gate cooldown
-     mixed reverse` + `tour`; bands are a % of his own measured HR; `--cap`/`--secs` required, a stale
-     trace holds LOW. `hr_link.py --check` reports the link; the watch sleeps — re-arm Broadcast HR.
+  2. `hr_link.py` — **background it and leave it**; prints `STRAP LINKED` and holds the link
+     (`--check` reports it any time; REFUSES if no block is running).
+  3. `hr_drive.py --trace F --feed-only` — **background it too**; attaches by address. It can take
+     ~40 s to attach: a quiet first half-minute is NORMAL — do NOT kill it.
+  4. `hr_modes.py <mode> --cap N --secs S` — the game, in the FOREGROUND. Modes: `mirror punish
+     earned gate cooldown mixed reverse` + `tour`. Bands are a % of his measured HR; `--cap`/`--secs`
+     required; the log's `effective:` line gives the REAL bands (the blurb's numbers are defaults).
+  - Steps 2 and 3 MUST be background jobs — never foreground them with a timeout (the feed exits,
+    the trace goes stale, and the mode aborts `no fresh HR to calibrate`). Use the tool's background
+    flag, never `nohup`/`&`.
+  - Radio scripts need a python WITH bleak (`~/.vfk250/bin/python`, or `VK250_PY`): `run_block`
+    self-picks, `hr_drive` refuses clearly without it. Stale HR holds LOW, never escalates. The
+    watch sleeps — re-arm Broadcast HR, then `hr_link` again.
 - Optional envelope: `--base B --peak P` override the flat `--level` (both ≤ cap; the JSON record echoes level, base and peak).
 - Bounds enforced in launcher AND driver: `0 < level <= cap <= 100`, `1 <= secs <= 3600`.
 

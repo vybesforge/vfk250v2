@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.3.1 — the HR path, made survivable for a small model
+
+Driven by watching a fallback model run an HR scene end to end. Nothing was wrong with the box path;
+what was wrong was the *instructions*, so this is mostly arrows, not engine.
+
+- `hr_modes` printed a blurb stating DEFAULT bands (`cross baseline+22%`) even when `--limit-pct`
+  overrode them. A model tuned off that number and reasoned from it for the whole run. Blurbs no
+  longer carry numbers, and every run logs `effective: …` with the bands it is actually using.
+- `hr_drive` under a python without `bleak` died as `Task exception was never retrieved` — a crash
+  with no stated cause. It now refuses up front and names an interpreter that has bleak.
+- `SKILL.md` / `hr-play.md` say the operational things they had assumed: steps 2 and 3 are BACKGROUND
+  jobs to leave running (foreground-with-timeout exits them, the trace goes stale, and the mode aborts
+  `no fresh HR to calibrate`); the feed can take ~40 s to attach and a quiet first half-minute is
+  normal, so do not kill it; and `gate` fails QUIETLY — check the log for `!! GATE CLOSED …` before
+  reporting that the game ran.
+
 ## 2.3.0 — the strap link is one command, and it is honest about the order
 
 Wiring a Garmin in Broadcast HR was a trap. It advertises `0x180D` happily, but plain
