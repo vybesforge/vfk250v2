@@ -23,9 +23,9 @@ else
   done
   SELF="$(cd "$(dirname "$SELF")" 2>/dev/null && pwd -P)/$(basename "$SELF")"
 fi
-HERE="$(cd "$(dirname "$SELF")/.." 2>/dev/null && pwd || echo "${K250_DIR:-$HOME/k250-forge}")"
+HERE="$(cd "$(dirname "$SELF")" 2>/dev/null && pwd -P || echo "${K250_DIR:-$HOME/vfk250}")"
 DIR="${K250_DIR:-$HERE}"
-PY="${K250_PY:-$DIR/venv/bin/python}"
+PY="${K250_PY:-${VK250_PY:-$HOME/.vfk250/bin/python}}"
 if [ ! -f "$DIR/k250_control.py" ]; then
   echo "k250-zero: CANNOT RUN — k250_control.py not found in $DIR" >&2
   echo "  nothing was sent to the box; power is UNCHANGED." >&2

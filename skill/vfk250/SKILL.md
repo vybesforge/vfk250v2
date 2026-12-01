@@ -1,7 +1,7 @@
 ---
 name: vfk250
 description: "Use when driving a Kink K250-4S e-stim box over BLE — single or dual channel, with heart-rate monitoring and games."
-version: 2.3.4
+version: 2.4.0
 author: vybesforge
 license: Apache-2.0
 platforms: [linux, macos, windows]
@@ -126,7 +126,7 @@ and keeps the scene; stop ends the run.
 "$VK250_PY" scripts/k250_control.py resume      # back to the pattern's own level
 "$VK250_PY" scripts/k250_control.py level 34    # move the level LIVE, no restart
 "$VK250_PY" scripts/k250_control.py level 45 --channel 2
-"$VK250_PY" scripts/k250_control.py speed 4000  # lock CHARACTER (MA); higher = slower beat
+"$VK250_PY" scripts/k250_control.py speed 80    # lock CHARACTER (box MA 0..100); higher = FASTER
 "$VK250_PY" scripts/k250_control.py speed --auto  # release it back to the wave
 "$VK250_PY" scripts/k250_control.py pattern tease # swap the DRIVER'S wave mid-run
 "$VK250_PY" scripts/k250_control.py pattern --list
@@ -134,7 +134,7 @@ and keeps the scene; stop ends the run.
 "$VK250_PY" scripts/k250_control.py status      # read the last ack; no BLE, no box
 ```
 
-`k250-zero` / `k250-resume` / `k250-level` / `k250-speed` / `k250-pattern` in `bin/`
+`k250-zero` / `k250-resume` / `k250-level` / `k250-speed` / `k250-pattern` in `scripts/`
 are the same for a human's fingers.
 
 **`level` vs `speed` vs `pattern` — three different axes, do not mix them up:**
@@ -142,7 +142,7 @@ are the same for a human's fingers.
 | command | axis | what it changes |
 |---|---|---|
 | `level N` | POWER | where the wave sits; the shape moves, it is not flattened |
-| `speed N` | MA (character) | buzz ↔ thump; **locked**, so a sweeping wave cannot undo it |
+| `speed N` | MA / character, box **0..100** | a HIGHER MA = a FASTER, tighter stroke; **locked**, so a sweeping wave cannot undo it |
 | `pattern NAME` | the wave itself | the driver's OWN waveform — **not** the box's `PA` slot |
 
 **`pattern` is not the box's pattern.** On v2 firmware the box refuses pattern (`PA`)
@@ -194,7 +194,7 @@ IDLE → safe to launch (or make one direct probe). BUSY/CONFLICT → report the
 
 ## Firmware & protocol traps
 
-- v2.x: PW is percent×1, MA (frequency axis) apexes ~100, PA writes refused (pattern set by hand). v1: PW is percent×100. **Unknown firmware → the driver refuses** (fail safe). Details: `references/protocol.md`.
+- **v2 firmware only.** PW is the percent itself (×1), MA apexes at 100 (a HIGHER MA = a FASTER stroke), PA writes are refused (the pattern is set by hand on the box). Any non-2.x major → the driver refuses, as does a missing `FV`. Details: `references/protocol.md`.
 - Plug status is **CA**, which must be requested explicitly (`{"CA": ""}`) — it is not in read-all. **PA slots lie**: verified live `CA=['Active','Active',...]` while `PA=['Rhythm',"UNPLUG'D",...]`.
 - **On v2 firmware the `PA` pattern NAME is unreadable too.** Every slot reports `Rhythm` no matter which pattern is actually selected on the box — verified 2026-11-20 on fw `2.00.09` (box set to another pattern by hand, `PA[0]` still `Rhythm`). So `PA` can confirm neither plug state nor the chosen pattern. Never treat a `Rhythm` reading as "the box is on Rhythm", and never use it to verify the wearer's selection — ask them.
 - `MP` is the box's own master cap (L-05..L-100) and limits every channel regardless of software. Ask the wearer what it is set to; don't assume.

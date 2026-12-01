@@ -1,5 +1,48 @@
 # Changelog
 
+## 2.4.0 — v2 only, and the speed axis tells the truth
+
+Driven by a fallback model running a live scene — and by the two places the
+instructions contradicted each other while it did.
+
+**v1 is gone.** The driver is v2-only: a firmware whose major isn't 2 is refused
+outright, and `FW_AXES` has one entry. The v1 branch (`pw_scale` ×100, the 0..10000
+MA axis, writable `PA`) was dead weight that a small model kept reading as live
+documentation. The retired material — the `FW_AXES["1"]` row, the per-firmware
+table, the "v1: PW is percent×100" line, the `hr_follow` legacy section in
+`hr-play.md` — is deleted, not fenced.
+
+**The `speed` axis was lying about its own range.** `k250_control.py` advertised
+the MA axis as `0..10000` and validated against 10000, but the driver's own apex is
+`ma_top` = 2500. So `speed 8000` was ACCEPTED and then clamped by the driver: the box
+pinned at MA 100 while the caller believed it had asked for 80 %, and no line in the
+output said so. The CLI now takes the BOX's MA (`0..100`) and converts once at the
+edge (×25), so the number you type is the number on the box and the number in the
+run log's `MA` echo. Anything outside `0..100` is refused before a message is written.
+
+**Direction, stated once.** `SKILL.md`, `patterns.md` and `protocol.md` said a higher
+MA was a SLOWER, heavier beat; `hr_modes.py`, `hr-play.md` and the control CLI said
+FASTER. On v2 it is FASTER — a higher MA is a tighter stroke — and v1 was a beat
+PERIOD, so this is the one axis whose feel flipped between firmwares. The docs now
+say it once, in units and in direction, and the v1 habit is named where it matters so
+it cannot be re-derived from a stale comment.
+
+Also fixed in passing:
+
+- `k250_play.py` pointed the reader at a `references/firmware-2.md` that never
+  existed (now `protocol.md`), carried the v1 `pct()` default of ×100, and defaulted
+  `pw_scale`/`pa_writable` to v1 values before the firmware read.
+- the five `k250-*` wrappers resolved their scripts through the retired
+  `$HOME/k250-forge` path and a `$DIR/venv` no v2 host has, so they could not run as
+  shipped (now their own directory, and `$HOME/.vfk250/bin/python`).
+- SKILL.md's `speed 4000` example was itself out of range; it is now `speed 80`.
+- a doubled comment block and a doubled `return 1` in the firmware-wait path.
+- a stale `bin/` claim (the wrappers live in `scripts/`).
+
+`tests/test_speed_axis.py` guards the contract: box MA 100 lands exactly on
+`ma_top`, the driver clamps rather than wraps, the CLI refuses out-of-range values
+before anything is sent, and `FW_AXES` has no v1 entry.
+
 ## 2.3.4 — see the holders a pidfile can't
 
 2.3.3 finds holders by pidfile, which misses any `hr_link` started *before* it — and a legacy holder

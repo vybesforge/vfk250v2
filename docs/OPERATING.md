@@ -47,7 +47,7 @@ The run owns the box's only BLE link, so you do **not** reconnect. You message i
 | drop to zero, keep the session | `scripts/k250_control.py zero` | link held; `resume` brings him back |
 | bring him back | `scripts/k250_control.py resume` | back to the pattern's level |
 | change the level | `scripts/k250_control.py level 34` | **POWER**. shape preserved |
-| lock the character | `scripts/k250_control.py speed 4000` | **MA**. `speed --auto` releases it |
+| lock the character | `scripts/k250_control.py speed 80` | **MA**, the box's 0..100; higher = faster. `speed --auto` releases it |
 | swap the wave | `scripts/k250_control.py pattern tease` | the DRIVER's wave, not the box's slot |
 | end it | `scripts/k250_control.py kill` | zero **and** end the run |
 | look, don't touch | `scripts/k250_control.py status` | no BLE at all |
@@ -58,7 +58,7 @@ The run owns the box's only BLE link, so you do **not** reconnect. You message i
 **The three axes are different things. Do not substitute one for another:**
 
 - `level` = POWER — how strong.
-- `speed` = MA — the *character* (buzz ↔ thump). Not strength.
+- `speed N` = MA — the *character*, the box's 0..100 (higher = a faster, tighter stroke). Not strength.
 - `pattern` = which waveform the driver is sending.
 
 ## 3. Ending

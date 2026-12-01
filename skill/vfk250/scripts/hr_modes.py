@@ -63,11 +63,10 @@ def log(msg: str) -> None:
 
 
 def _speed_units(box_ma: float) -> float:
-    """Box MA (1..99, 99 = fast on v2) -> the driver's `speed` value (0..MA_TOP).
+    """Box MA (1..99, 99 = FAST on v2) -> the driver's `speed` value (0..MA_TOP).
 
-    The driver maps `value * MA_BOX_MAX / MA_TOP` onto the firmware axis, so this is its
-    inverse. NOTE the direction: on v2 firmware a HIGHER box MA is FASTER, so a higher
-    `speed` value is faster too — the inverse of the v1 feel. Never assume.
+    The driver maps `value * MA_BOX_MAX / MA_TOP` onto the box's own axis, so this is
+    its inverse. A higher box MA is a faster stroke, so a higher `speed` value is too.
     """
     m = max(MA_MIN, min(MA_MAX, box_ma))
     return m * MA_TOP / MA_BOX_MAX

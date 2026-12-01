@@ -152,7 +152,8 @@ def main(argv=None) -> int:
     ap.add_argument("cmd", choices=["zero", "pause", "resume", "level", "speed",
                                     "pattern", "kill", "status"])
     ap.add_argument("n", nargs="?", default=None,
-                    help="level: percent. speed: MA value. pattern: the wave name.")
+                    help="level: percent. speed: the box's MA, 0..100. "
+                         "pattern: the wave name.")
     ap.add_argument("--channel", type=int, default=1, choices=[1, 2, 3, 4],
                     help="for `level`: which channel (default 1)")
     ap.add_argument("--auto", action="store_true",
@@ -200,16 +201,23 @@ def main(argv=None) -> int:
         if a.auto:
             ma = -1.0                       # the driver's "release the lock" signal
         elif a.n is None:
-            print("speed needs a value (driver axis 0..10000; on v2 a HIGHER value = "
-                  "higher box MA = a FASTER stroke) or --auto",
+            print("speed needs a value: the box's MA, 0..100 (a HIGHER MA = a FASTER, "
+                  "tighter stroke; 0 = the slowest thump) or --auto",
                   file=sys.stderr)
             return 2
         else:
-            ma = _num("speed")
-            if ma > 10000:
-                print(f"speed {ma:g} is past the top of the MA axis (10000)",
+            box_ma = _num("speed")
+            if not 0 <= box_ma <= 100:
+                print(f"speed {box_ma:g} is not an MA value between 0 and 100",
                       file=sys.stderr)
                 return 2
+            # Speak the BOX's axis, not the driver's. The driver's internal speed
+            # axis is 0..2500 and ma() maps it onto the box's 0..100 (value/25), so a
+            # driver-unit value read as "0..10000" saturates the box at its top --
+            # `speed 8000` used to be accepted and silently pinned MA at 100. Taking
+            # the box number here makes the value you type the value on the box (and
+            # the value in the run log's MA echo). Convert here, once.
+            ma = box_ma * 25.0
 
     if cmd == "pattern":
         if a.list:

@@ -2,11 +2,12 @@
 """K250-4S Manual-mode pattern engine.
 
 In Manual mode the Power Multiplier (PW) is the only continuous control, so a
-"pattern" here is a time-series of PW values. MA = Link Delay (Sec) in this
-mode; the Reverse Polarity Switch is box-only (not in the BLE protocol).
+"pattern" here is a time-series of PW values. MA (Multi Adjust) is the
+character / frequency axis; the Reverse Polarity Switch is box-only (not in the
+BLE protocol).
 
-VALUE SCALE: PW is 0..10000 on the box. This tool speaks PERCENT (1% = 100).
-So --peak 30 sends PW=3000.
+VALUE SCALE: this tool speaks PERCENT, and v2 firmware takes the percent as-is.
+So --peak 30 sends PW=30.
 
 Usage:
   python k250_play.py <pattern> --base 18 --peak 26 --secs 30
@@ -38,8 +39,8 @@ def log(*a):
     print(f"[{time.time()-T0:6.1f}]", *a, flush=True)
 
 
-def pct(p: float, scale: float = 100.0) -> str:
-    """A percent, in the units THIS firmware wants. v1 took percent x100."""
+def pct(p: float, scale: float = 1.0) -> str:
+    """A percent, in the units the box wants. v2 takes the percent itself (x1)."""
     return str(int(round(p * scale)))
 
 
@@ -49,10 +50,10 @@ class Player:
         self.hardcap = hardcap
         self.stop = False
         self.last = None
-        self.ma_top = 2500.0          # apex of the speed axis (MA 0..2500)
-        self.ma_out_max: float | None = None   # the apex THIS firmware accepts, if shorter
-        self.pw_scale = 100.0         # percent -> this firmware's PW units (v2: 1)
-        self.pa_writable = True       # v2 refuses the pattern write; skip the attempt
+        self.ma_top = 2500.0          # apex of the DRIVER's speed axis; == box MA 100
+        self.ma_out_max: float | None = 100.0  # the box's own MA apex (v2); set from FV
+        self.pw_scale = 1.0           # percent -> box PW units (v2 takes the percent)
+        self.pa_writable = False      # v2 refuses the pattern write; skip the attempt
         self.sweep_period = 8.0       # seconds per full speed sweep
         self.channels = [0]           # live channels (set by detect_channels)
         self._ch = None
@@ -212,7 +213,7 @@ class Player:
         # single source of truth; do not let the CA re-read below re-enable ch2.
         self.channels = await self.detect_channels()
         if not self.pa_writable:
-            # v2 refuses every PA write (see references/firmware-2.md in the skill). The
+            # v2 refuses every PA write (see references/protocol.md in the skill). The
             # read and the write here were both dead weight -- a round trip each, and a
             # log line announcing a change that never happened. The pattern is the
             # wearer's to set on the box; we shape what it runs.
@@ -455,11 +456,18 @@ class Player:
         return min(self.cap_for(ch, "frequency", self.ma_top) for ch in self.channels)
 
     async def ma(self, value: float):
-        """Set FREQUENCY (the box calls it Multi Adjust; the app calls it 'speed',
-        which is misleading -- it changes character, not how fast anything moves).
+        """Set the CHARACTER / frequency axis (the box calls it Multi Adjust; the
+        app calls it 'speed').
 
-        MA is a beat period: 0 = fastest buzz, 5000 ~= 2 beats/s, 10000 = 1 beat/s
-        (period ~= MA/10000 seconds).
+        DIRECTION (v2): a HIGHER MA is a FASTER, tighter stroke -- box MA 1 ~= 0.25
+        beat/s, box MA 99 ~= 4/s. v1 was the reverse (MA was a beat PERIOD there),
+        so this is the one axis whose feel flipped between firmwares. Never carry a
+        v1 habit over.
+
+        UNITS: this driver speaks its OWN axis, 0..ma_top (2500). ma() maps it onto
+        the box's v2 axis (0..100) as value * 100 / 2500. Anything above the apex is
+        clamped by ma_cap(), so an over-range value pins character at the top while
+        power keeps moving -- pick from 0..2500.
 
         The box holds MA and PW independently — writing MA does not clear PW.
         Only a PATTERN CHANGE (PA) zeroes them."""
@@ -479,33 +487,32 @@ class Player:
 # ---------------------------------------------------------- research patterns
 # Translated from the open-source Howl wave vocabulary
 # (Penetration, BJ/engulf, Milker, Lick, and the "Jelly"/"Fangs" wave shapes).
-# On the K250 the second axis (MA = beat period) is what carries the character:
-# a slow thump (MA~5500) presses, MA=0 buzzes, and sliding between them IS the
-# gesture. Power is the shape; MA is what the shape is made of.
+# On the K250 the second axis (MA) is what carries the character: sliding along
+# it IS the gesture. Power is the shape; MA is what the shape is made of.
+# NOTE (v2): a HIGHER MA is a FASTER, tighter stroke (driver 2500 == box MA 100).
+# These patterns were authored against the old v1 axis, where 0 was the fast end,
+# so a gesture that reads "buzz -> thump" MAY read reversed on v2. Confirm by feel
+# before trusting a comment that names a direction.
 
-# --- per-firmware output axes ----------------------------------------------
-# BOTH output axes moved on v2.00.08b, and getting either wrong fails SILENTLY: the
-# box clamps the value and the axis simply looks dead.
+# --- v2 output axes ---------------------------------------------------------
+# This driver is v2-ONLY: main() refuses any other firmware major, so there is one
+# axis table and no firmware branch below it. Getting an axis wrong on v2 fails
+# SILENTLY -- the box clamps the value and the axis just looks dead -- so both:
 #
-#   MA  v1 accepted the 0-10000 axis these patterns are written against; v2 tops out
-#       at 100 and returns anything above it as 100 -- measured on the box by echo,
-#       where MA 150 and MA 2500 both come back 100. Unmapped, every MA write lands
-#       on the ceiling: power moves, character never does.
-#   PW  v1 wanted percent x100; v2 takes the percent itself. Unscaled, a 5% run is
-#       sent as 500 and clamps to the box's top -- i.e. the page says 5% and the box
-#       is driven at full. Wrong in the safe direction the other way (an under-drive),
-#       so mapping it is the safe side of the bet either way.
-# v1 is listed EXPLICITLY so that "known v1" and "firmware unknown" stay different
-# things. v1 takes PW as percent x100; an unknown firmware must never inherit that,
-# because on v2 hardware x100 units pin the box to its top.
+#   MA  the DRIVER's speed axis is 0..ma_top (2500). The box's v2 MA axis is 0..100,
+#       measured by echo (MA 150 and MA 2500 both come back 100). ma() scales onto it
+#       with value * 100/2500, so driver 2500 == box MA 100. A value past the apex
+#       clamps: character pins at the top, power keeps moving.
+#   PW  the box takes the PERCENT itself (x1). In the old v1 units a 5% run was sent
+#       as 500 and clamped to the box's top -- the page said 5%, the box ran at full.
+#   PA  v2 refuses every pattern write over BLE; it is set by hand on the box.
 FW_AXES = {
-    "1": {"ma_apex": None, "pw_scale": 100.0, "pa_writable": True},
     "2": {"ma_apex": 100.0, "pw_scale": 1.0, "pa_writable": False},
 }
 
-# Fail SAFE, never open. An unknown firmware gets the SMALLER units: an under-drive is
-# harmless, an over-drive is not. main() refuses to drive at all in this case; this is
-# the second line of defence for any path reaching the helpers without that check.
+# Fail SAFE, never open: a path that reaches the helpers without a firmware read gets the
+# v2 axes, and main() refuses to drive at all without an FV. In a v2-only driver these are
+# the same numbers -- the dict exists so the helpers have one shape to read.
 UNKNOWN_AXES = {"ma_apex": 100.0, "pw_scale": 1.0, "pa_writable": False}
 
 
@@ -521,13 +528,12 @@ def _major(fv) -> str:
 
 
 def ma_box_max_for(fv):
-    """The MA apex this firmware accepts, or None to write the axis raw (v1)."""
+    """The box's own MA apex. ma() scales the driver axis (0..ma_top) onto it."""
     return FW_AXES.get(_major(fv), UNKNOWN_AXES).get("ma_apex")
 
 
 def pw_scale_for(fv):
-    """Multiplier from a percent to this firmware's PW units (100 on v1, 1 on v2)."""
-    # An UNKNOWN firmware yields the SAFE (smaller) multiplier, never v1's x100.
+    """Multiplier from a percent to the box's PW units. v2 takes the percent (x1)."""
     return FW_AXES.get(_major(fv), UNKNOWN_AXES).get("pw_scale")
 
 
@@ -1957,8 +1963,9 @@ async def main():
     ap.add_argument("--address", default=None,
                     help="pin one BLE device by address (the page's BLE picker)")
     ap.add_argument("--frequency", type=float, default=None,
-                    help="apex of the FREQUENCY axis (Multi Adjust / MA). "
-                         "0 = fastest buzz, 2500 typical, 10000 = 1 thump/s")
+                    help="apex of the DRIVER's speed axis (Multi Adjust / MA). 2500 is "
+                         "the default and the box's top; a HIGHER value is a FASTER "
+                         "stroke (driver 2500 == box MA 100)")
     ap.add_argument("--slew", type=float, default=None,
                     help="SLEW: how fast the POWER dial may move, percent per second "
                          "(0 = unlimited; low = smooth glides, high = snappy/chop)")
@@ -2095,19 +2102,13 @@ async def main():
         # Wait for the box's ANSWER rather than guessing at a fixed sleep -- and wait
         # for the FIELD we actually need. The box can send an early partial reply, and
         # "k.last is not None" is satisfied by {} exactly as well as by a real state:
-        # that is how a run once started knowing nothing, took v1's power scale as the
-        # default, and wrote 24% to the box as 2400 -- i.e. full power. Wait for FV.
+        # that is how a run once started knowing nothing, defaulted the power scale,
+        # and wrote 24% to the box as 2400 -- i.e. full power. Wait for FV.
         t0 = time.time()
-        # Wait for the box's ANSWER rather than guessing at a fixed sleep -- and wait
-        # for the FIELD we actually need. The box can send an early partial reply, and
-        # "k.last is not None" is satisfied by {} exactly as well as by a real state:
-        # that is how a run once started knowing nothing, took v1's power scale as the
-        # default, and wrote 24% to the box as 2400 -- i.e. full power. Wait for FV.
         # Be PATIENT and re-ask: on a fresh connect the box can be slow to echo FV, and
         # a too-short single-shot timeout refused to drive a perfectly good box (a user
         # on 2.009 read that as "the bot won't work with my firmware" -- it was a read
-        # timeout, not a version problem). Any 2.x is supported; only an unknown MAJOR
-        # is refused, and that is a safety refusal, not a version gate.
+        # timeout, not a version problem). This driver is v2-only (see FW_AXES).
         while not (k.last or {}).get("FV") and time.time() - t0 < 12.0:
             if time.time() - t0 > 3.0 and int((time.time() - t0) / 3.0) != int((time.time() - 0.05 - t0) / 3.0):
                 try:
@@ -2121,14 +2122,13 @@ async def main():
         pl.ma_top = a.ma_top
         _fv = (k.last or {}).get("FV")
         if not _fv:
-            log("!! REFUSING TO DRIVE: the box never reported its firmware within 12s, so its")
-            log("!! power units are unknown. This is a READ TIMEOUT, not a version problem --")
-            log("!! any 2.x is supported. Wake the box onto the remote-control screen and retry.")
-            return 1
+            log("!! REFUSING TO DRIVE: the box never reported its firmware within 12s. This is")
+            log("!! a READ TIMEOUT, not a version problem. Wake the box onto the remote-control")
+            log("!! screen (Options -> Remote App Control) and retry.")
             return 1
         if _major(_fv) not in FW_AXES:
-            log(f"!! REFUSING TO DRIVE: firmware {_fv} is not in the known table, so its")
-            log("!! power units are unknown. Measure it and add it to FW_AXES first.")
+            log(f"!! REFUSING TO DRIVE: firmware {_fv} is not 2.x. This driver is v2-only --")
+            log("!! firmware 1.x is no longer supported (its PW/MA units differ).")
             return 1
         pl.ma_out_max = ma_box_max_for(_fv)
         pl.pw_scale = pw_scale_for(_fv)

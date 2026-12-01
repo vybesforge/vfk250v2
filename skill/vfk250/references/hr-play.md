@@ -130,13 +130,8 @@ python3 scripts/hr_modes.py <mode> --cap CAP --secs S                         # 
 - **One message slot:** `control.json` holds a SINGLE message, so posting `level` then `speed`
   back-to-back means the second clobbers the first. Send POWER every tick, CHARACTER only when it moved,
   and wait for each ack (`send()` returns False when nobody answers — prove a driver is listening first).
-- MA units: box MA 1..99 (**99 = FASTER on v2**), converted to the `speed` value with `×25`, so a higher
-  `speed` is faster. The driver's `speed` help says "higher = slower" (a v1 leftover) — do not trust it.
-
-## v1 legacy — the `hr_follow` pattern (skip on v2)
-
-Not used with v2 firmware. On v1: `hr_follow` is an engine pattern configured by the CONTROLLER's
-environment (`K250_HR_TRACE`, `K250_HR_DIR=up|down`, `K250_HR_LO/HI`, `K250_HR_MA_FAST/SLOW`), driven
-by a run spec written straight to the FIFO because the launcher cannot express a base..peak range. Its
-`MA_FAST`/`MA_SLOW` defaults are v1-convention and BACKWARDS on v2 — rule: **on v2, `MA_FAST` = the HIGH
-box value, `MA_SLOW` = the LOW one.**
+- MA: the box's axis is **0..100 and a HIGHER MA is FASTER** (99 ≈ 4 beats/s, 1 ≈ 0.25/s). The
+  driver's own speed axis is 0..2500 and maps onto the box with `×25`, so a higher `speed` value is a
+  faster stroke. Character only — it is not the level.
+- `hr_follow` is a v1-era engine pattern (controller-env configured). v2 runs the `hr_modes` games
+  instead — do not reach for it.
