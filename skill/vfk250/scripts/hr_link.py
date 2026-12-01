@@ -91,6 +91,31 @@ def holder() -> tuple[int, float] | None:
     return pid, age
 
 
+def stray_holders() -> list[int]:
+    """Live hr_link processes other than us that wrote NO pidfile.
+
+    Older versions had no pidfile, and a holder from one of those still grabs discovery on its
+    next retry — so the pidfile alone is not enough to say the adapter is free. Matches only
+    processes whose command line STARTS with a python (so the shell wrapper around this very
+    invocation, whose command line contains the script name, is not mistaken for a holder).
+    """
+    out = _run(["ps", "-eo", "pid=,cmd="])
+    me = os.getpid()
+    found = []
+    for line in out.splitlines():
+        pid_s, _, cmd = line.strip().partition(" ")
+        try:
+            pid = int(pid_s)
+        except ValueError:
+            continue
+        if pid == me or "hr_link.py" not in cmd:
+            continue
+        first = (cmd.split() or [""])[0]
+        if "python" in first:
+            found.append(pid)
+    return found
+
+
 def clear_pidfile() -> None:
     try:
         os.unlink(PIDFILE)
@@ -100,13 +125,17 @@ def clear_pidfile() -> None:
 
 def report(addr: str) -> None:
     hold = holder()
+    strays = stray_holders()
     print(f"strap {addr[-5:]}: " + ("LINKED" if connected(addr) else "not linked"))
     print("discovery: " + ("ON" if discovering() else "off"))
     if hold:
         print(f"!! STRAY HOLDER: hr_link pid {hold[0]}, up {hold[1] / 60:.1f} min. It owns the "
               "adapter, so any other connect fails InProgress / not-found. Release it:\n"
               "     hr_link.py --release")
-    elif discovering():
+    if strays:
+        print(f"!! OTHER hr_link PROCESSES: {strays}. No pidfile, so they predate this version — "
+              "but they still take discovery on their next retry. Stop them before linking.")
+    if not hold and not strays and discovering():
         print("!! discovery is ON but no hr_link owns it — something else has the adapter. "
               "Stop it (`bluetoothctl scan off`) rather than improvising around it.")
 
@@ -128,16 +157,27 @@ def main(argv: list[str] | None = None) -> int:
             except OSError as e:
                 print(f"could not signal pid {hold[0]}: {e}")
         else:
-            print("no hr_link holder to release")
+            print("no pidfile holder to release")
+        stopped = []
+        for pid in stray_holders():
+            try:
+                os.kill(pid, signal.SIGTERM)
+                stopped.append(pid)
+            except OSError:
+                pass
+        if stopped:
+            print(f"stopped {len(stopped)} pidfile-less hr_link process(es): {stopped}")
         clear_pidfile()
         _run(["bluetoothctl", "scan off"])
         print("discovery: off")
         return 0
 
     hold = holder()
-    if hold:
-        print(f"REFUSED: another hr_link (pid {hold[0]}, up {hold[1] / 60:.1f} min) already holds "
-              "the adapter's discovery. Reuse it, or release it: hr_link.py --release", flush=True)
+    strays = stray_holders()
+    if hold or strays:
+        who = (f"pid {hold[0]}, up {hold[1] / 60:.1f} min" if hold else f"pids {strays}")
+        print(f"REFUSED: another hr_link ({who}) already holds the adapter's discovery. Reuse it, "
+              "or release it: hr_link.py --release", flush=True)
         return 3
     if not box_running():
         print("REFUSED: start the block FIRST (run_block.py ...). Linking the strap turns the "

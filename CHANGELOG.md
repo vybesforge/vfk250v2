@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.3.4 — see the holders a pidfile can't
+
+2.3.3 finds holders by pidfile, which misses any `hr_link` started *before* it — and a legacy holder
+still takes discovery on its next retry. So `--check`, the refusal, and `--release` now also scan the
+process table for pidfile-less `hr_link` processes.
+
+They match only commands that **start with a python**, deliberately: a `pgrep -f hr_link.py` during
+verification "found" a holder that was really the shell wrapper around the invocation itself, whose
+command line contains the script name. Same trap the driver-name check hit. The detector returns `[]`
+in exactly that situation, which is the correct answer.
+
 ## 2.3.3 — stop `hr_link` from poisoning the NEXT session
 
 `hr_link` holds the adapter's discovery ON forever — that is the whole trick, and it is also a
