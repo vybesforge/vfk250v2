@@ -344,8 +344,8 @@ async def main() -> int:
             log("!! READ TIMEOUT, not a version problem — wake the box and retry.")
             return 1
         if _major(_fv) != "2":
-            log(f"!! REFUSING TO DRIVE: firmware {_fv} is not 2.x. This driver is v2-only")
-            log("!! (v1's PW/MA units differ and are no longer supported).")
+            log(f"!! REFUSING TO DRIVE: firmware {_fv} is not 2.x — 1.x is NOT supported,")
+            log(f"!! and the box ships with v1.08. Update it: {FW}")
             return 1
 
         pl = DualPlayer(k, a.hardcap, a.hardcap2)
@@ -380,12 +380,12 @@ async def main() -> int:
         if dual and not ch2_ok:
             log("!! REFUSING TO DRIVE: channel 2 was requested but does not read "
                 "Active/plugged. Plug ch2 pads (NEVER across heart or chest) and "
-                "set ch2 to Manual by hand on the box — v2 firmware refuses "
+                "set ch2 to Manual by hand on the box — the box refuses "
                 "pattern writes over BLE. Nothing was driven on either channel.")
             return 1
         pl.channels = [0, 1] if dual else [0]
         log(f"live channels: {[c + 1 for c in pl.channels]}")
-        log("pattern : v2 refuses PA writes — set EVERY driven channel to Manual "
+        log("pattern : the box refuses PA writes — set EVERY driven channel to Manual "
             "BY HAND on the box (blank slots reject power; patterned slots run the "
             "box's generator on top of ours)")
         # documented failure mode: a live channel (CA Active) with a blank/UNPLUG'D

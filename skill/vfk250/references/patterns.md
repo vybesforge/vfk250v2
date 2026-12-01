@@ -43,7 +43,7 @@ this set at import, so drift fails loudly at start-up, never mid-scene.
 ## Live names (the other axis)
 
 `k250_control.py pattern NAME` swaps the **driver's own wave mid-run** and takes
-any of the 65 above. It is not the box's `PA` slot — v2 firmware refuses those
+any of the 65 above. It is not the box's `PA` slot — the box refuses those
 over BLE and they are set by hand.
 
 ## Character, not level
@@ -52,4 +52,4 @@ The second axis is `MA` (`k250_control.py speed N`, box **0..100**): a HIGHER MA
 is a FASTER, tighter stroke (99 ≈ 4 beats/s, 1 ≈ 0.25/s). It changes what the
 wave is *made of*, not how strong it is -- `speed N` and `level N` are different
 axes, so do not read one as the other. A pattern normally sweeps MA; `speed N`
-locks it against the sweep. (v2 firmware only -- the driver refuses anything else.)
+locks it against the sweep. (the driver refuses any other firmware.)

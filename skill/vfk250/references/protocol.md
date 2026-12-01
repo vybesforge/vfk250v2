@@ -9,9 +9,9 @@ Radio SoC: Nordic nRF52840 (Raytac MDBT50Q module).
 
 | key | meaning | value |
 |---|---|---|
-| `PW` | Power, applies to the SELECTED channel (`AC`) | `"0".."100"` — the percent itself (v2). **Verified on the box's LCD 2026-12-01**, fw `2.00.09`: writing **30** shows **30 %** on the box. The dangerous direction is x100 — a 30 % run would then be 0.3 % — so re-check this axis first after any firmware change. (Software cannot check it: read-all does not report `PW`.) |
-| `MA` | Multi-Adjust = character axis (direction **unresolved** — see SKILL.md) | `"0".."100"`, apex 100 (v2) |
-| `PA` | Pattern slots, array of 4 | e.g. `["Waves","UNPLUG'D","UNPLUG'D","UNPLUG'D"]` — v2 REFUSES writes |
+| `PW` | Power, applies to the SELECTED channel (`AC`) | `"0".."100"` — the percent itself. **Verified on the box's LCD 2026-12-01**, fw `2.00.09`: writing **30** shows **30 %** on the box. The dangerous direction is x100 — a 30 % run would then be 0.3 % — so re-check this axis first after any firmware change. (Software cannot check it: read-all does not report `PW`.) |
+| `MA` | Multi-Adjust = character axis (direction **unresolved** — see SKILL.md) | `"0".."100"`, apex 100 |
+| `PA` | The box's **Pattern** slots, array of 4 — see the naming note below: the wire calls it `PA`, the BOX calls it **Pattern**, and it is NOT Pulse Adjust | e.g. `["Waves","UNPLUG'D",...]` — writes are refused, and the value is junk (below) |
 | `AC` | Selected/active channel index | `"0".."3"` — refused for unplugged channels |
 | `MP` | Master power cap (box UI `L-05`..`L-100`) | `"5".."100"` — caps every channel regardless of software |
 | `CA` | Per-channel status array | `["Active","Unplugged",...]` — request explicitly with `{"CA": ""}` |
@@ -23,7 +23,7 @@ Radio SoC: Nordic nRF52840 (Raytac MDBT50Q module).
 Device → host: notifications echo each accepted write as a one-key JSON object
 (`STATE: {"PW": 45}` etc.). A read-all returns the combined state object.
 
-## Output axes (v2 only — getting these wrong fails SILENTLY)
+## Output axes (getting these wrong fails SILENTLY)
 
 | axis | box range | units |
 |---|---|---|
@@ -31,7 +31,7 @@ Device → host: notifications echo each accepted write as a one-key JSON object
 | `MA` | `"0".."100"` | Multi Adjust — character; direction unresolved |
 | `PA` | — | **not writable** (the pattern is set by hand on the box) |
 
-This driver is **v2-only**: it refuses any firmware whose major is not 2, and it
+This driver is **2.x only**: it refuses any firmware whose major is not 2, and it
 refuses outright when `FV` never arrives. The engine's own speed axis is `0..ma_top`
 (2500 by default; whatever the launch passed as `--frequency`), and `ma()` scales it
 onto the box's 0..100 **with the apex that launch used** — so an over-range MA clamps,
@@ -46,12 +46,10 @@ and character pins at the top while power keeps moving. A caller can send `box_m
   ~2 s keepalive re-send is harmless insurance). A PATTERN CHANGE (`PA`)
   zeroes that channel's power and frequency.
 - A channel with a BLANK pattern slot rejects power writes (echoes `{"PW": 0}`).
-- Plug detection: **only `CA` is authoritative.** `PA` slots can read `UNPLUG'D`
-  for a channel whose `CA` reads `Active` (verified live). `CA` is not part of
-  read-all — request it with `{"CA": ""}` and read it from the reply.
-- On v2 the `PA` pattern NAME is unreadable as well: every slot reports `Rhythm`
-  whatever is selected on the box (verified 2026-11-20, fw `2.00.09`). `PA` can
-  therefore confirm neither plug state nor the chosen pattern — ask the wearer.
+- Plug detection: **only `CA` is authoritative.** `PA` reads `UNPLUG'D` for channels whose
+  `CA` reads `Active`, and every `PA` slot reports `Rhythm` whatever is selected on the box.
+  So `PA` confirms neither plug state nor the chosen pattern — ask the wearer. `CA` is not
+  part of read-all: request it with `{"CA": ""}` and read it from the reply.
 - `AC=n` is refused while channel n is unplugged.
 
 ## The MA (character) direction is UNRESOLVED — do not assert one
@@ -60,22 +58,46 @@ The ENGINE's axis is `0..ma_top` (2500; the launcher passes it as `--frequency`)
 **0 is the buzziest end** while the top is the slow, heavy one. Every pattern docstring,
 the wearer's older limits note and his own scene notes ("MA low = smooth and buzzy") agree.
 
-What the BOX's v2 axis does is **not settled**. `hr_modes.py`, `k250_control.py`,
-`hr-play.md` and `test_hr_modes` all assert that v2 flipped it — a higher box MA being a
-FASTER stroke. Nothing in this repository or in any backup records a measurement: the claim
-appeared during the v2 port, and the direction the code has always written is the v1 one
-(where MA was a beat PERIOD, so a LOW value was the fast end).
+What the BOX's axis does is **not settled**. `hr_modes.py`, `k250_control.py`,
+`hr-play.md` and `test_hr_modes` assert that the box's axis runs the other way — a higher
+box MA being a FASTER stroke — but nothing here records a measurement behind that.
 
 The two answers are not equivalent:
 
-- if v2 did **not** flip, the code is right as it stands;
-- if v2 **did** flip, `ma()` must invert what it sends (one line) or all 65 patterns run
-  backwards, and `hr_modes`' `mixed` / `reverse` blurbs — the only two that name a MA
-  direction — are the ones whose language is wrong.
+- if the box runs the same way as the engine, the code is right as it stands;
+- if it runs the opposite way, `ma()` must invert what it sends (one line) or all 65
+  patterns run backwards, and `hr_modes`' `mixed` / `reverse` blurbs — the only two that
+  name a MA direction — are the ones whose language is wrong.
 
 Settle it on the box, by feel, before writing a direction anywhere: `--pattern map` holds
 power flat and steps MA from 0 to the top of the axis in 20 printed steps, so the wearer
 can just say which end buzzes. The answer belongs in this section.
+
+### Three names that collide: Pattern, Multi Adjust, Pulse Adjust
+
+The box's panel and the wire do not use the same words for the same things.
+
+| on the BOX | on the wire | range | what it is |
+|---|---|---|---|
+| **Pattern** — Rhythm, Stroke, Manual, Climb, ... | `PA` (array of 4 names) | — | which of the BOX's own waveforms runs |
+| **Multi Adjust** | `MA` | `"0".."100"` | the character / frequency dial |
+| **Pulse Adjust** | *not mapped* | `-100 ... 0 ... +100` | a second character dial |
+| Power | `PW` | `"0".."100"` | the level |
+
+So the wire key `PA` is the box's **Pattern**, while the box's **PA** is **Pulse Adjust**. Read
+the column, not the letters — the collision is the firmware's, not ours.
+
+Practically:
+
+- the box's **Pattern** cannot be read over BLE (every slot reports `Rhythm` whatever is
+  selected) and cannot be written: it is set by hand on the box.
+- **Pulse Adjust** is not reachable over BLE at all today. It does not appear in a read-all,
+  and no known key carries it.
+
+**Open question:** the write refusal above was established for ARRAY writes to `PA`. Whether a
+SCALAR write — to `PA` or to some other key — reaches Pulse Adjust has never been tried. If one
+lands, that is a third axis the driver does not use at all. Test it deliberately: wearer wired,
+a spoken ceiling, low power.
 
 ## Connection lifecycle notes
 

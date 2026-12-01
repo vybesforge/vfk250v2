@@ -48,7 +48,7 @@ import k250_control                      # noqa: E402
 TRACE = os.path.expanduser(os.environ.get("K250_HR_TRACE", "~/.cache/k250/hr-live.jsonl"))
 PW_FLOOR = 8.0          # below this reads as off; never send fiddly 1-2% noise
 REST_PW = 1.0           # the "rested" level: barely on, link held, no drop
-MA_MIN, MA_MAX = 1, 99  # box MA units. On v2: 1 = slow (~0.25 beat/s), 99 = fast (~4/s)
+MA_MIN, MA_MAX = 1, 99  # box MA units: 1 = slow (~0.25 beat/s), 99 = fast (~4/s)
 TICK = 0.5
 STALE = 6.0
 ACK_TIMEOUT = 2.0
@@ -61,7 +61,7 @@ def log(msg: str) -> None:
 
 
 def _box_ma(box_ma: float) -> float:
-    """Clamp a box MA to the range the box's own axis has (1..99; 99 = FAST on v2).
+    """Clamp a box MA to the range the box's own axis has (1..99; 99 = FAST).
 
     No conversion to the driver's axis happens here: the driver owns that mapping,
     because the engine-axis apex depends on which --frequency launched the run.
@@ -98,7 +98,7 @@ def hr_now() -> tuple[float | None, float | None]:
 
 
 def beats_to_ma(bps: float) -> float:
-    """Beats/sec -> box MA (v2 map: 0.25/s -> 1, 4/s -> 99)."""
+    """Beats/sec -> box MA (0.25/s -> 1, 4/s -> 99)."""
     return max(MA_MIN, min(MA_MAX, 1 + (bps - 0.25) / (3.75 / 98.0)))
 
 

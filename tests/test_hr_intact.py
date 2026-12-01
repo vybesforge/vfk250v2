@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """The HR stack is a promise: it must not vanish quietly.
 
-The v1 purge deleted `hr_follow` — the v1-only engine pattern that read its settings
-from the CONTROLLER's environment. That was the right call (hr-play.md already said
-"not used with v2 firmware"), but it is exactly the kind of deletion that can take a
-working feature with it, and nothing in the suite would have noticed.
+A deletion can take a working feature with it, and nothing here would notice. `hr_follow`
+went (it read its settings from the controller's environment) and the rest of the HR path
+must not follow it, so:
 
 So this pins the whole HR surface by name:
 
@@ -84,7 +83,7 @@ def test_the_engine_half():
     check("`mirror` is still a launchable pattern", "mirror" in play.PATTERNS)
     check("`_mirror_trace` still exists (the feed's reader)",
           hasattr(play, "_mirror_trace"))
-    check("`hr_follow` — the v1-only pattern — is still gone",
+    check("`hr_follow` is gone from the vocabulary",
           "hr_follow" not in play.PATTERNS)
     check("the games send the BOX's MA, not a driver-axis number",
           "box_ma=" in source("hr_modes.py") and "_speed_units" not in source("hr_modes.py"))

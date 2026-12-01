@@ -5,7 +5,7 @@ In Manual mode the Power Multiplier (PW) is the only continuous control, so a
 "pattern" here is a time-series of PW values. MA (Multi Adjust) is the character
 axis; the Reverse Polarity Switch is box-only (not in the BLE protocol).
 
-VALUE SCALE: percent, and v2 firmware takes the percent as-is. A 30 % run writes
+VALUE SCALE: percent, and the box takes the percent as-is. A 30 % run writes
 PW=30.
 
 The ONLY thing that drives the box is `k250_play2.py` (one or two channels). It
@@ -40,7 +40,7 @@ def log(*a):
 
 
 def pct(p: float) -> str:
-    """A percent, in the units the box wants. v2 takes the percent itself."""
+    """A percent, in the units the box wants. the box takes the percent itself."""
     return str(int(round(p)))
 
 
@@ -79,7 +79,7 @@ class Player:
         # not something a wave gets to keep editing behind her back.
         self.ma_lock: float | None = None
         # NEXT WAVEFORM: `pattern <name>` swaps the driver's own local wave mid-run.
-        # This is NOT the box's pattern slot (PA) — v2 firmware refuses those over
+        # This is NOT the box's pattern slot (PA) — the box refuses those over
         # BLE and they are set by hand. These are ours, sent as PW, and they are
         # swappable without touching the link.
         self.pattern_next: str | None = None
@@ -371,13 +371,12 @@ class Player:
         """Set the CHARACTER / frequency axis (the box calls it Multi Adjust; the
         app calls it 'speed').
 
-        DIRECTION (v2): a HIGHER MA is a FASTER, tighter stroke -- box MA 1 ~= 0.25
-        beat/s, box MA 99 ~= 4/s. v1 was the reverse (MA was a beat PERIOD there),
-        so this is the one axis whose feel flipped between firmwares. Never carry a
-        v1 habit over.
+        DIRECTION: NOT SETTLED -- do not state one. The engine's axis has 0 at the
+        buzziest end (every pattern below is written that way); whether the BOX's axis
+        runs the same way is unresolved. See references/protocol.md in the skill.
 
         UNITS: this driver speaks its OWN axis, 0..ma_top (2500). ma() maps it onto
-        the box's v2 axis (0..100) as value * 100 / 2500. Anything above the apex is
+        the box's own axis (0..100) as value * 100 / 2500. Anything above the apex is
         clamped by ma_cap(), so an over-range value pins character at the top while
         power keeps moving -- pick from 0..2500.
 
@@ -400,12 +399,11 @@ class Player:
 # (Penetration, BJ/engulf, Milker, Lick, and the "Jelly"/"Fangs" wave shapes).
 # On the K250 the second axis (MA) is what carries the character: sliding along
 # it IS the gesture. Power is the shape; MA is what the shape is made of.
-# NOTE (v2): a HIGHER MA is a FASTER, tighter stroke (driver 2500 == box MA 100).
-# These patterns were authored against the old v1 axis, where 0 was the fast end,
-# so a gesture that reads "buzz -> thump" MAY read reversed on v2. Confirm by feel
-# before trusting a comment that names a direction.
+# NOTE: which end of the axis is the fast one is NOT SETTLED. The engine's axis has 0
+# at the buzziest end, but the box's may run the other way -- so a docstring that names a
+# direction may read reversed. Confirm by feel; detail in references/protocol.md.
 
-# --- the box's output axes (v2 only) ----------------------------------------
+# --- the box's output axes ----------------------------------------
 # One firmware means one set of numbers, so they are constants and not a table read
 # through a firmware key. Getting either wrong fails SILENTLY -- the box clamps and
 # the axis simply looks dead:
@@ -414,11 +412,11 @@ class Player:
 #       back 100). The ENGINE's axis is 0..ma_top (2500 by default); ma() scales onto
 #       the box with value * 100 / ma_top, so driver 2500 == box MA 100, and anything
 #       past the apex clamps -- character pins at the top while power keeps moving.
-#   PW  the box takes the PERCENT itself. Measured on the box's LCD 2026-12-01 on
-#       fw 2.00.09: writing 30 shows 30 %.
-#   PA  v2 refuses every pattern write over BLE; it is set by hand on the box.
-MA_BOX_APEX = 100.0        # the box's own MA axis top (v2)
-PA_WRITABLE = False        # v2 refuses PA writes over BLE
+#   PW  the box takes the PERCENT itself -- verified on the box's own LCD: writing 30
+#       shows 30 %.
+#   PA  the box refuses every pattern write over BLE; it is set by hand on the box.
+MA_BOX_APEX = 100.0        # the box's own MA axis top
+PA_WRITABLE = False        # the box refuses PA writes over BLE
 
 
 def _major(fv) -> str:
@@ -1096,9 +1094,7 @@ async def p_ration(pl: Player, base: float, peak: float, secs: float):
 
 async def p_creep(pl: Player, base: float, peak: float, secs: float):
     """Frequency staircase: POWER HELD FLAT, MA walks up in small steps then
-    drops back. Only the character changes — an axis we've never isolated.
-    (It used to climb to 4900 on the v1 scale; the ceiling capped the last six
-    steps, so the delivered staircase is the same one, just asked for honestly.)"""
+    drops back. Only the character changes — an axis we've never isolated."""
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         for i in range(12):

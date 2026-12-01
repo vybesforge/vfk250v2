@@ -213,8 +213,7 @@ def snapshot(runtime=None, proc=Path('/proc'), connected=None, now=None):
     runtime = runtime or Path(os.environ.get('XDG_CACHE_HOME', str(Path.home() / '.cache'))) / 'k250'
     now = time.time() if now is None else now
     drivers, procs_ok = _collect(proc)
-    # v1's long-running `k250_ctl.py` controller is gone; every process that can own
-    # the box link IS a controller now.
+    # Every process that can own the box link IS a controller.
     controllers = list(drivers)
     result = {'drivers': drivers, 'controller_count': len(controllers),
               'platform': sys.platform, 'process_listing_ok': procs_ok,

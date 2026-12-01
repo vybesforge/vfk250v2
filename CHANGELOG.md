@@ -1,5 +1,33 @@
 # Changelog
 
+## 2.5.4 — one statement about firmware, and one about PA
+
+**Firmware 1.x is mentioned once: it is not supported, and here is the link that fixes it** —
+https://www.kinkstore.com/estim/firmware/ . Everything else that referenced it is gone: the
+docstring notes about which axis used to be a period, the "v1 scale" aside in `creep`, the
+comment about v1's controller in `link_status`, the "x1"/"x100" relative notation. The box
+SHIPS with v1.08, so a refusal is the common case rather than an exotic one — and the refusal
+message itself now carries the link, because that is where a user actually meets it.
+
+The same rule, applied to the other side: there is one firmware now, so a fact qualified with
+"on v2 firmware" is just a fact. Eleven of those qualifiers are gone.
+
+**PA is now one simple statement, verified on the box rather than remembered.** A read-only
+probe (nothing written — the box's own echo) returns
+`{"PA": ["Rhythm","UNPLUG'D","UNPLUG'D","UNPLUG'D"]}`: it reports `Rhythm` for every slot
+whatever is selected, and it lies about plug state. SKILL.md says one thing now — unusable
+over BLE, set the pattern by hand, use `CA` for plug state — where it used to spend 1016
+characters on two bullets about it.
+
+**And a naming collision that was missing.** The box's panel and the wire disagree on words:
+the box's **Pattern** (Rhythm, Stroke, Manual, ...) is the `PA` array on the wire, while the
+box's own **PA** is **Pulse Adjust**, a separate dial at `-100 ... 0 ... +100`. So the wire key
+`PA` is NOT Pulse Adjust. Pulse Adjust is not mapped over BLE at all — not in a read-all, no
+known key carries it. `protocol.md` now carries the three-way table. `protocol.md` records that, plus one open question: the write refusal
+was established for ARRAY writes, and nobody has tried a SCALAR write to `PA`. If one lands,
+that is a third axis the driver does not use. It is not tested here on purpose — it changes
+the character of a live pulse, so it gets a wearer, a spoken ceiling and low power.
+
 ## 2.5.3 — a manual describes the box as it is now
 
 Old and no-longer-relevant material is not free: it is paid for on every load, and it can

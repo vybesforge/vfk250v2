@@ -1,19 +1,17 @@
 #!/usr/bin/env python3
 """Every pattern's MA request has to land INSIDE the axis the box actually has.
 
-The engine's speed axis is 0..`ma_top` (2500 by default, and capped by the wearer's
-`limits.json` `frequency.max`). It is the axis the whole pattern vocabulary was
-written against, where 0 is the buzziest end and the top is the slow, heavy one.
+The engine's speed axis is 0..`ma_top` (2500 by default; the launcher passes it as
+`--frequency`). It is the axis the whole pattern vocabulary is written against, with 0 at
+the buzziest end and the top the slow, heavy one.
 
-The v1 firmware's MA axis ran to 10000, and a lot of patterns still ask for values
-from that scale -- `ma(8000)`, `ma(5000)`, a "3000-6000" swing, a "0..5000"
-calibration staircase. None of those ever happened: `ma()` clamps to the axis first,
-so every one of them landed on the ceiling and the pattern delivered the SAME
-character it was trying to be different from. Silent, and invisible in the log --
-the write just reads as MA=100.
+`ma()` clamps to that axis BEFORE it maps onto the box, so a request above the top is
+silent and invisible in the log: eight patterns with eight different names can all deliver
+the same character, and the write just reads as the ceiling. A pattern asking for more than
+the axis has is therefore a pattern whose character never happens.
 
-So: no MA request may exceed the axis. Either it is axis-relative (`pl.ma_top`) or
-it is a literal inside the axis. Anything above is a v1 number that will be clamped.
+So: no MA request may exceed the axis. Either it is axis-relative (`pl.ma_top`) or it is a
+literal inside the axis.
 
 No radio, no box.
 
@@ -137,7 +135,7 @@ def test_engine_is_a_library():
 
 
 def test_v1_pattern_is_gone():
-    print("\nthe v1-only HR pattern is gone from the vocabulary")
+    print("\nhr_follow is gone from the vocabulary")
     check("hr_follow is not launchable", "hr_follow" not in play.PATTERNS)
     check("hr_follow is not in the codec's name set", "hr_follow" not in codec.PATTERN_NAMES)
     check("the driver's table still matches the codec",

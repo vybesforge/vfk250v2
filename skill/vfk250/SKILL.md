@@ -1,7 +1,7 @@
 ---
 name: vfk250
 description: "Use when driving a Kink K250-4S e-stim box over BLE — single or dual channel, with heart-rate monitoring and games."
-version: 2.5.3
+version: 2.5.4
 author: vybesforge
 license: Apache-2.0
 platforms: [linux, macos, windows]
@@ -113,7 +113,7 @@ python3 scripts/run_block.py --cap 50 --level 30 --secs 300 --pattern swell \
 - Each channel gets its OWN waveform frame (pattern/base/peak) and its OWN ceiling; ch2 never inherits ch1's numbers. AC-select + PW/MA writes are atomic under one lock, so a value can never land on the wrong channel.
 - Preconditions (the driver verifies and REFUSES both channels rather than degrading silently):
   - ch2 must read **Active** in `CA` (pads plugged).
-  - Each driven channel's pattern slot must be set to **Manual by hand on the box**: v2 firmware refuses pattern (PA) writes over BLE; a blank slot rejects power (echoes `PW: 0`); a patterned slot runs the box's own generator on top of yours.
+  - Each driven channel's pattern slot must be set to **Manual by hand on the box**: the box refuses pattern (PA) writes over BLE; a blank slot rejects power (echoes `PW: 0`); a patterned slot runs the box's own generator on top of yours.
 - Start low (≈10%) on a freshly wired channel and verify per-channel echoes in the log before raising anything.
 
 ## Zero (between beats) vs Stop (end the session)
@@ -145,7 +145,7 @@ are the same for a human's fingers.
 | `speed N` | MA / character, box **0..100** | a HIGHER MA = a FASTER, tighter stroke; **locked**, so a sweeping wave cannot undo it |
 | `pattern NAME` | the wave itself | the driver's OWN waveform — **not** the box's `PA` slot |
 
-**`pattern` is not the box's pattern.** On v2 firmware the box refuses pattern (`PA`)
+**`pattern` is not the box's pattern.** The box refuses pattern (`PA`)
 writes over BLE entirely: its own slot is set BY HAND on the device and no software
 here changes it. What `pattern` swaps is the driver's local waveform — the stream of
 `PW` values it sends. That one is ours, and it is swappable live. The session's clock
@@ -194,15 +194,14 @@ IDLE → safe to launch (or make one direct probe). BUSY/CONFLICT → report the
 
 ## Firmware & protocol traps
 
-- **v2 firmware only.** PW is the percent itself, MA apexes at 100 (direction unresolved — below), PA writes are refused. Any non-2.x major → the driver refuses, as does a missing `FV`. Details: `references/protocol.md`.
-- **`PA` is not evidence of anything.** It lies about plug state (`CA=['Active','Active']` with `PA=['Rhythm',"UNPLUG'D"]` is normal) — `CA` is the authoritative one, and it is NOT in read-all, so request it explicitly (`{"CA": ""}`).
-- **The `PA` pattern NAME is unreadable as well.** Every slot reports `Rhythm` whatever is selected on the box, so it cannot confirm the wearer's choice either. Never treat a `Rhythm` reading as "the box is on Rhythm" — ask them.
-- **The MA direction is NOT settled — never state one as fact.** The ENGINE's axis is
-  `0..ma_top`, 0 = the buzziest end, and all 65 patterns are written that way. Whether the
-  BOX's v2 axis runs the same way is unresolved: v2-era comments claim it flipped (higher =
-  faster) with no measurement behind them. If it did, `ma()` must invert or every pattern
-  runs backwards. Settle it by feel — `--pattern map` steps MA 0 -> the top of the axis and
-  the wearer says which end buzzes. Stakes + detail: `references/protocol.md`.
+- **Firmware 1.x is NOT supported — and the box SHIPS with v1.08**, so a new one is refused.
+  Update it with Kink's updater: https://www.kinkstore.com/estim/firmware/ . The driver refuses any non-2.x major, and
+  refuses when `FV` never arrives. PW is the percent itself, MA apexes at 100 (direction
+  unresolved — below), PA writes are refused. Details: `references/protocol.md`.
+- **The box's Pattern is not readable or writable over BLE** — and note the wire calls it
+  `PA` while the box calls it **Pattern**: it is NOT Pulse Adjust. Every slot reports
+  `Rhythm` whatever is selected, so set it by hand. For plug state use `CA`, which is NOT in
+  read-all: request it explicitly (`{"CA": ""}`).
 - `MP` is the box's own master cap (L-05..L-100) and limits every channel regardless of software. Ask the wearer what it is set to; don't assume.
 - BlueZ wedge after a crashed scan (`org.bluez.Error.InProgress`): full `bluetoothctl power off && bluetoothctl power on` cycle; the HCI number can re-enumerate.
 - **Windows**: no BlueZ to wedge, and ownership/link come from the process list and a PnP node instead — the same two questions, different probes. Details: `references/protocol.md`.

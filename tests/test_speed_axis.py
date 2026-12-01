@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """The `speed` axis: one unit, one range, one direction.
 
-Two things the v2 docs got wrong at once, and both trip a small model:
+Two things the docs got wrong at once, and both trip a small model:
 
   * the CLI advertised the axis as `0..10000` while the driver's own apex is
     `ma_top` = 2500. Everything above 2500 was accepted and then clamped by the
     driver, so `speed 8000` silently pinned the box at its top MA of 100 --
     "I sent 80% and the log says 100".
-  * the prose said a higher MA was a SLOWER, heavier beat (the v1 feel, where MA
-    was a beat period). On v2 a higher MA is FASTER.
+  * the prose stated a direction as fact while the box's direction is unresolved.
 
 So this guards the contract:
   * the CLI takes the BOX's MA, 0..100, and converts to the driver axis (x25);
@@ -152,14 +151,14 @@ async def test_driver_converts_box_ma():
 def test_v2_only():
     print("\nthe axes are constants now, because there is only one firmware")
     check("the box's MA apex is 100", play.MA_BOX_APEX == 100.0)
-    check("v2 refuses PA writes", play.PA_WRITABLE is False)
+    check("the box refuses PA writes", play.PA_WRITABLE is False)
     check("the per-firmware table is gone", not hasattr(play, "FW_AXES"))
     check("the per-firmware helpers are gone",
           not any(hasattr(play, n) for n in
                   ("ma_box_max_for", "pw_scale_for", "pa_writable_for")))
     check("a 2.x major is what this driver accepts",
           play._major("2.00.09--v2.00.09") == "2")
-    check("a v1 box is refused", play._major("1.00.05") != "2")
+    check("a 1.x box is refused (it must be updated first)", play._major("1.00.05") != "2")
     check("a missing FV is refused too", play._major("") == "")
 
 
