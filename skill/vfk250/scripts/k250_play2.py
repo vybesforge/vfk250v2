@@ -97,12 +97,21 @@ class DualPlayer(kp.Player):
             self._ma_sent[ch] = (v, now)
             await self.k.send({"MA": v})
 
-    # the original single-channel entry points must never be used here
+    # The original single-channel POWER entry point must never be used here —
+    # patterns go through w_ch. (The inherited `watch_control` calls `ma()` for
+    # the live `speed` command, so THAT one fans out per channel instead.)
     async def w(self, p: float):
         raise RuntimeError("DualPlayer: call w_ch(ch, p) — w() is disabled")
 
     async def ma(self, value: float):
-        raise RuntimeError("DualPlayer: call ma_ch(ch, v) — ma() is disabled")
+        """Apply the character (MA) to EVERY driven channel.
+
+        The inherited `watch_control` (`speed`) calls this single-channel entry
+        point. It used to raise here, which killed the control task mid-run and
+        left a live session with no working pause/zero channel — so fan it out
+        per channel, exactly like `ma_ch`."""
+        for ch in (self.channels or [0]):
+            await self.ma_ch(ch, value)
 
 
 class ChanView:

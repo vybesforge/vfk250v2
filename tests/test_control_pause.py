@@ -38,6 +38,7 @@ except ModuleNotFoundError:
 
 import k250_control as control          # noqa: E402
 import k250_play as play                # noqa: E402
+import k250_play2 as play2              # noqa: E402
 
 FAILS = []
 
@@ -305,6 +306,56 @@ def test_control_file_roundtrip():
           not os.path.exists(control.control_path() + ".tmp"))
 
 
+async def test_failed_command_does_not_deafen_the_channel():
+    print("\nfailed command: the channel survives it (a mid-scene stop must still land)")
+    pl, box = new_player()
+
+    async def boom(_v):
+        raise RuntimeError("ma() is disabled")   # what the dual driver's speed path hits
+    pl.ma = boom
+
+    task = asyncio.create_task(pl.watch_control())
+    await asyncio.sleep(0.3)
+
+    msg = control.send("speed", ma=4000)
+    ack = await control.ack_wait(msg["seq"], 3.0)
+    check("a failing command is ACKED as an error, not silence",
+          ack is not None and ack.get("state") == "error", str(ack))
+    check("the control task survives the failure", not task.done())
+
+    # The point of the guard: a later command — especially a stop — still lands.
+    msg = control.send("kill")
+    ack = await control.ack_wait(msg["seq"], 3.0)
+    check("a command AFTER the failure still lands", (ack or {}).get("state") == "stopping",
+          str(ack))
+    check("kill still ends the run", pl.stop is True)
+
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+
+
+async def test_dual_player_ma_fans_out():
+    print("\nDualPlayer.ma: fans out per channel instead of raising")
+    dp = play2.DualPlayer.__new__(play2.DualPlayer)      # skip __init__ (no radio)
+    calls = []
+
+    async def rec(ch, v):
+        calls.append((ch, v))
+    dp.ma_ch = rec
+    dp.channels = [0, 1]
+    await dp.ma(1234.0)
+    check("ma() applied to every driven channel",
+          calls == [(0, 1234.0), (1, 1234.0)], str(calls))
+
+    calls.clear()
+    dp.channels = []
+    await dp.ma(50.0)
+    check("no live channels falls back to channel wire 0", calls == [(0, 50.0)], str(calls))
+
+
 async def main():
     test_control_file_roundtrip()
     await test_pause_holds_zero()
@@ -314,6 +365,8 @@ async def main():
     await test_stale_command_ignored()
     await test_speed_lock()
     await test_pattern_swap()
+    await test_failed_command_does_not_deafen_the_channel()
+    await test_dual_player_ma_fans_out()
     test_nobody_listening()
 
     print()

@@ -383,46 +383,60 @@ class Player:
             if msg and msg.get("seq") != last_seq:
                 last_seq = msg.get("seq")
                 cmd = msg.get("cmd")
-                if cmd == "zero" and not self.paused:
-                    self.paused = True
-                    chans = await self.force_zero()
-                    control.ack(msg, "paused", {"channels": chans})
-                    log(f"PAUSED — PW=0 on channels {chans}, link held")
-                elif cmd == "resume" and self.paused:
-                    self.paused = False
-                    self._pw_sent = {}
-                    control.ack(msg, "running")
-                    log("RESUMED — back to the pattern's own level")
-                elif cmd == "level" and msg.get("level") is not None:
-                    ch = int(msg.get("channel", 0) or 0)
-                    self.level_now[ch] = max(0.0, float(msg["level"]))
-                    self._pw_sent = {}          # force the new level out at once
-                    control.ack(msg, "level",
-                                {"level": self.level_now[ch], "channel": ch + 1})
-                    log(f"LEVEL -> {self.level_now[ch]:g}% on ch{ch + 1}")
-                elif cmd == "speed" and msg.get("ma") is not None:
-                    v = float(msg["ma"])
-                    self.ma_lock = None if v < 0 else v
-                    self._ma = None                     # force the write out
-                    if self.ma_lock is not None:
-                        await self.ma(self.ma_lock)
-                    control.ack(msg, "speed", {"speed": self.ma_lock})
-                    log("SPEED -> " + ("pattern (auto)" if v < 0 else f"{v:g} locked"))
-                elif cmd == "pattern" and msg.get("name"):
-                    name = str(msg["name"])
-                    if name in PATTERN_NAMES:
-                        self.pattern_next = name
-                        control.ack(msg, "pattern", {"pattern": name})
-                        log(f"PATTERN -> {name}")
-                    else:
-                        # Say so rather than pretending to have switched him.
-                        control.ack(msg, "pattern-refused", {"pattern": name})
-                        log(f"PATTERN REFUSED: '{name}' is not one of {PATTERN_NAMES}")
-                elif cmd == "kill" and not self.stop:
-                    self.stop = True
-                    control.ack(msg, "stopping")
-                    log("!! KILL — zeroing and ending the session")
+                try:
+                    await self._apply_control(msg, cmd)
+                except Exception as e:
+                    # One failing command must NEVER deafen this channel for the
+                    # rest of the run: a mid-scene zero/kill still has to land, and
+                    # silence must never read as success. Say it failed, keep listening.
+                    control.ack(msg, "error", {"where": cmd, "error": e.__class__.__name__})
+                    log(f"CONTROL ERROR on {cmd!r}: {e.__class__.__name__} — channel still live")
             await asyncio.sleep(0.15)
+
+    async def _apply_control(self, msg: dict, cmd) -> None:
+        """Apply ONE control message. Split out of `watch_control` so a failure in
+        a handler is caught and acked there instead of killing the loop — a live
+        `speed` on the dual driver raised out of the task and left the run with no
+        working zero/pause channel."""
+        if cmd == "zero" and not self.paused:
+            self.paused = True
+            chans = await self.force_zero()
+            control.ack(msg, "paused", {"channels": chans})
+            log(f"PAUSED — PW=0 on channels {chans}, link held")
+        elif cmd == "resume" and self.paused:
+            self.paused = False
+            self._pw_sent = {}
+            control.ack(msg, "running")
+            log("RESUMED — back to the pattern's own level")
+        elif cmd == "level" and msg.get("level") is not None:
+            ch = int(msg.get("channel", 0) or 0)
+            self.level_now[ch] = max(0.0, float(msg["level"]))
+            self._pw_sent = {}          # force the new level out at once
+            control.ack(msg, "level",
+                        {"level": self.level_now[ch], "channel": ch + 1})
+            log(f"LEVEL -> {self.level_now[ch]:g}% on ch{ch + 1}")
+        elif cmd == "speed" and msg.get("ma") is not None:
+            v = float(msg["ma"])
+            self.ma_lock = None if v < 0 else v
+            self._ma = None                     # force the write out
+            if self.ma_lock is not None:
+                await self.ma(self.ma_lock)
+            control.ack(msg, "speed", {"speed": self.ma_lock})
+            log("SPEED -> " + ("pattern (auto)" if v < 0 else f"{v:g} locked"))
+        elif cmd == "pattern" and msg.get("name"):
+            name = str(msg["name"])
+            if name in PATTERN_NAMES:
+                self.pattern_next = name
+                control.ack(msg, "pattern", {"pattern": name})
+                log(f"PATTERN -> {name}")
+            else:
+                # Say so rather than pretending to have switched him.
+                control.ack(msg, "pattern-refused", {"pattern": name})
+                log(f"PATTERN REFUSED: '{name}' is not one of {PATTERN_NAMES}")
+        elif cmd == "kill" and not self.stop:
+            self.stop = True
+            control.ack(msg, "stopping")
+            log("!! KILL — zeroing and ending the session")
 
     async def sleep(self, secs: float):
         end = time.time() + secs
