@@ -24,7 +24,11 @@ try:
     import bleak  # noqa: F401
 except ModuleNotFoundError:                  # the fake client replaces it anyway
     import types
-    sys.modules["bleak"] = types.ModuleType("bleak")
+    _stub = types.ModuleType("bleak")
+    # k250_stop does `from bleak import BleakClient` at import time; the drive()
+    # below swaps S.BleakClient for the fake, so this only has to EXIST.
+    setattr(_stub, "BleakClient", type("BleakClient", (), {}))
+    sys.modules["bleak"] = _stub
 
 import k250_stop as S                        # noqa: E402
 
