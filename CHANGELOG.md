@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.5.1 — the HR games get driven, not just reasoned about
+
+`test_hr_modes` proves the games' maths (bands, PW and MA bounds across a HR sweep) and
+that the control channel acks. Neither proves that a game, run the way the command line
+actually runs it, puts messages on the wire — and a game that posts nothing looks exactly
+like a game that works.
+
+`tests/test_hr_games_tour.py` drives each of the seven games through the shipped
+`hr_modes.main([mode, ...])` against a stub driver fed by a live HR trace, and judges the
+messages per game: it drove SPEED and LEVEL at all, every speed message carried `box_ma`
+(never a driver-axis value), that value sat inside the box's own 1..99, no level exceeded
+the caller's cap, and power AND character both moved rather than sitting pinned.
+
+Opt-in — `K250_TOUR_TEST=1` — because every game calibrates for ~6 s off the trace, so the
+full sweep is about a minute. `K250_TOUR_MODES=gate,mixed` runs a subset and
+`K250_TOUR_FULL=1` also runs the shipped `tour` end to end. Without the variable it prints
+a skip and exits 0, so the normal sweep stays fast.
+
+It found nothing wrong: all seven games and the tour pass. It is a guard now, not a fix —
+the point is that the next change to the driver's control channel cannot quietly deafen a
+game without the suite saying so.
+
 ## 2.5.0 — the v1 layer comes out, and the engine stops pretending to be a driver
 
 Everything 2.4.x did was about ONE firmware. This is the pass that removes the machinery

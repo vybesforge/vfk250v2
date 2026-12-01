@@ -102,3 +102,15 @@ python3 tests/test_speed_axis.py && python3 tests/test_stop_confirm.py
 ```
 
 All eight green, and every step above seen with your own eyes, and only then a push.
+
+One more suite is opt-in because it is slow (~1 minute — every HR game calibrates for
+6 s off the trace), and it is worth running whenever the HR path or the driver's control
+channel has changed:
+
+```bash
+K250_TOUR_TEST=1 python3 tests/test_hr_games_tour.py
+```
+
+It drives each of the seven games through the shipped command line against a stub driver
+and judges the messages per game. `K250_TOUR_MODES=gate,mixed` runs a subset;
+`K250_TOUR_FULL=1` also runs the shipped `tour` end to end.
