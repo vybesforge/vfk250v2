@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.3.2 — carry over the one thing the retired HR skill knew
+
+`pepper-garmin-hr` — a standalone Garmin-HR stack, now retired — was a working toolchain pointed at a
+dead end: `hr-play`'s whole output is a `k250-scene` command, and that program was purged with v1. Its
+caveat that "the combined HR+K250 path needs its own tested ownership workflow" is also obsolete, since
+this skill now IS that workflow.
+
+It held one fact worth keeping before the backup closed over it: **his fenix 6X sends HR but no RR
+intervals (`rr=0`), so there is no HRV to read.** Recorded in `references/hr-play.md` with its
+provenance, so nobody builds a mode or a claim on null RMSSD.
+
 ## 2.3.1 — the HR path, made survivable for a small model
 
 Driven by watching a fallback model run an HR scene end to end. Nothing was wrong with the box path;
