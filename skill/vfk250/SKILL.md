@@ -1,7 +1,7 @@
 ---
 name: vfk250
 description: "Use when driving a Kink K250-4S e-stim box over BLE — single or dual channel, with heart-rate monitoring and games."
-version: 2.6.0
+version: 2.6.1
 author: vybesforge
 license: Apache-2.0
 platforms: [linux, macos, windows]
@@ -199,9 +199,10 @@ IDLE → safe to launch (or make one direct probe). BUSY/CONFLICT → report the
   refuses when `FV` never arrives. PW is the percent itself, MA apexes at 100 (direction
   unresolved — below), PA writes are refused. Details: `references/protocol.md`.
 - **The box's Pattern is not readable or writable over BLE** — and note the wire calls it
-  `PA` while the box calls it **Pattern**: it is NOT Pulse Adjust. Every slot reports
-  `Rhythm` whatever is selected, so set it by hand. For plug state use `CA`, which is NOT in
-  read-all: request it explicitly (`{"CA": ""}`).
+  `PA` while the box calls it **Pattern**: it is NOT Pulse Adjust. A live slot reports a
+  constant `Rhythm` whatever is selected — a name the current firmware does not even offer,
+  so it is a leftover, not a reading. Set the Pattern by hand. For plug state use `CA`, which
+  is NOT in read-all: request it explicitly (`{"CA": ""}`).
 - `MP` is the box's own master cap (L-05..L-100) and limits every channel regardless of software. Ask the wearer what it is set to; don't assume.
 - BlueZ wedge after a crashed scan (`org.bluez.Error.InProgress`): full `bluetoothctl power off && bluetoothctl power on` cycle; the HCI number can re-enumerate.
 - **Windows**: no BlueZ to wedge, and ownership/link come from the process list and a PnP node instead — the same two questions, different probes. Details: `references/protocol.md`.

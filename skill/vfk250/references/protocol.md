@@ -15,7 +15,7 @@ Radio SoC: Nordic nRF52840 (Raytac MDBT50Q module).
 | `AC` | Selected/active channel index | `"0".."3"` — refused for unplugged channels |
 | `MP` | Master power cap (box UI `L-05`..`L-100`) | `"5".."100"` — caps every channel regardless of software |
 | `CA` | Per-channel status array | `["Active","Unplugged",...]` — request explicitly with `{"CA": ""}` |
-| `GP` | Pattern list (dropdown source) | `["Climb","Combo","Intense","Manual","Orgasm","Rhythm","Stroke","Torment","Waves"]` |
+| `GP` | Pattern list (dropdown source) | live 2026-12-01: `["Climb","Stroke","Waves","Combo","Orgasm","Sine","Intense","Torment","Manual"]` — **read it, never assume it**: the list changed with firmware 2.0 (Sine arrived, Rhythm went) |
 | `FV` | Firmware version (read-only) | e.g. `"2.00.09--v2.00.09"` |
 | `BC` | Battery % | integer |
 | `ER` | Error code | `"0"` normal |
@@ -89,8 +89,10 @@ the column, not the letters — the collision is the firmware's, not ours.
 
 Practically:
 
-- the box's **Pattern** cannot be read over BLE (every slot reports `Rhythm` whatever is
-  selected) and cannot be written: it is set by hand on the box.
+- the box's **Pattern** cannot be read over BLE and cannot be written: it is set by hand on
+  the box. `PA` reports a CONSTANT placeholder for a live slot — and the name it reports,
+  `Rhythm`, **is not even in the firmware's own `GP` list any more** (it is `Sine` now). So
+  it is not a read of your selection; it is a leftover string in the firmware.
 - **Pulse Adjust** is not reachable over BLE at all today. It does not appear in a read-all,
   and no known key carries it.
 

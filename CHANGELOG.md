@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.6.1 — PA reports a name the firmware does not offer, and GP was recorded wrong
+
+Two facts, both from the same read.
+
+**`PA` is a stale constant, and now provably so.** Asked while the Pattern was being changed
+by hand on the box, a live slot kept reporting `Rhythm` -- one identical reading across a
+100 s sampling window. That alone only means "it did not move". The proof is in `GP`: the
+firmware's own pattern list no longer contains `Rhythm` at all.
+
+```
+GP the box reports now  : ["Climb","Stroke","Waves","Combo","Orgasm","Sine","Intense","Torment","Manual"]
+GP this repo recorded   : ["Climb","Combo","Intense","Manual","Orgasm","Rhythm","Stroke","Torment","Waves"]
+```
+
+So the string `PA` reports for a live slot is not a reading of anything -- it is a leftover
+from the firmware's past, and the selection is invisible over BLE. That closes the question
+without needing anyone's word for what was on the screen.
+
+**And `GP` itself was recorded wrong**, which is the second lesson: the list changed with
+firmware 2.0 (`Sine` arrived, `Rhythm` went) and this repo had been quoting the old one as
+though it were fixed. It is now marked as something to READ, never assume.
+
+Same rule as everywhere else in this file: a value that lives on the box is quoted with the
+date it was read, and re-read when it matters.
+
 ## 2.6.0 — the box will tell you its power, so a stop can be confirmed by READING it
 
 `PW` is absent from a read-all, and every layer of this project had built on that: the stop path
