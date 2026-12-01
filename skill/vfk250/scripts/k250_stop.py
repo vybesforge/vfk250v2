@@ -17,8 +17,6 @@ import subprocess
 import sys
 import time
 
-from bleak import BleakClient
-
 from k250_ble import K250, find
 
 MINE = os.getpid()
@@ -102,6 +100,18 @@ def kill_players():
 
 
 async def main():
+    # The driver needs `bleak`; fail HERE, before anything touches the radio, so a
+    # bleak-less python gets a clear SAFE verdict (exit 1 = UNCONFIRMED) instead of
+    # an import traceback from deep inside find().
+    try:
+        from bleak import BleakClient
+    except ImportError:
+        print("STOP FAILED: this python has no `bleak`, so the box cannot be reached "
+              "— treat it as UNSAFE. Run the stop with a python that has bleak "
+              "(the skill's venv, e.g. ~/.vfk250/bin/python, or set VK250_PY).",
+              flush=True)
+        return 1
+
     kill_players()
     await asyncio.sleep(1.5)          # let the pattern's own zero-on-exit run
 
