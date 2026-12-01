@@ -1,7 +1,7 @@
 ---
 name: vfk250
 description: "Use when driving a Kink K250-4S e-stim box over BLE — single or dual channel, with heart-rate monitoring and games."
-version: 2.3.2
+version: 2.3.3
 author: vybesforge
 license: Apache-2.0
 platforms: [linux, macos, windows]
@@ -89,6 +89,15 @@ python3 scripts/run_block.py --cap CAP --level LVL --secs SECS --pattern tide
   - Radio scripts need a python WITH bleak (`~/.vfk250/bin/python`, or `VK250_PY`): `run_block`
     self-picks, `hr_drive` refuses clearly without it. Stale HR holds LOW, never escalates. The
     watch sleeps — re-arm Broadcast HR, then `hr_link` again.
+  - **Never write your own scan/connect script.** Use `hr_link.py` / `hr_drive.py`. A hand-rolled
+    connect loses the BlueZ race and burns minutes; if the link won't come up, run
+    `hr_link.py --check` and act on what it says. Do not improvise around it.
+  - **A held link OUTLIVES the session that started it.** `hr_link` holds discovery forever, so one
+    left running when a session ends OWNS the adapter, and every later connect fails
+    `InProgress` / `device not found` with nothing to point at. `hr_link.py --check` names a stray
+    holder; `--release` clears it. **Run `--check` FIRST whenever the strap won't connect.**
+  - **Never power-cycle the radio during a scene** (`bluetoothctl power off/on`) — it drops the BOX
+    link and kills the run. That is recovery for a wedged adapter while nothing is playing.
 - Optional envelope: `--base B --peak P` override the flat `--level` (both ≤ cap; the JSON record echoes level, base and peak).
 - Bounds enforced in launcher AND driver: `0 < level <= cap <= 100`, `1 <= secs <= 3600`.
 

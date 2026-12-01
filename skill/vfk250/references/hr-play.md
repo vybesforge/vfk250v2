@@ -80,6 +80,21 @@ python3 scripts/hr_modes.py <mode> --cap CAP --secs S                         # 
 - Radio wedged (`Powered: yes`, nothing connects): `bluetoothctl power off/on` ×3 — that drops the BOX
   link too, so re-run the block afterwards.
 
+### When the strap won't connect — try things in THIS order
+
+1. **`hr_link.py --check`.** It names a **stray holder** (pid + age) and whether discovery is on. A
+   holder that outlived the session that started it OWNS the adapter, and every later connect fails
+   `InProgress` / `device not found` — with nothing in those errors saying why. Clear it with
+   `hr_link.py --release`. This is the first suspect, not the last.
+2. Confirm the watch is actually broadcasting (`0x180D` in a scan). No advertiser = re-arm
+   Broadcast Heart Rate on the watch; it cannot be done remotely.
+3. Only then look at hardware.
+4. **Do not write your own scan/connect loop.** It loses the BlueZ race *by construction* — see the
+   section above — so it can only spend your minutes, and a hand-rolled "hold" that drops the link
+   then reads as the watch being broken. Use `hr_link.py`; it exists precisely because this is hard.
+5. **Do not power-cycle the radio while a block is running** (`bluetoothctl power off/on`). It drops
+   the BOX link and kills the run. That is recovery for a wedged adapter when nothing is playing.
+
 ## Safety (structural — do not defeat)
 
 - **Stale HR holds LOW, never escalates** — no fresh sample within ~6 s and the level drops to the floor

@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.3.3 — stop `hr_link` from poisoning the NEXT session
+
+`hr_link` holds the adapter's discovery ON forever — that is the whole trick, and it is also a
+landmine: a holder that outlives the session that started it OWNS the adapter. Every later connect
+then fails `InProgress` or `device not found`, and **neither error says why**. Seen live: a holder sat
+for 50 minutes owning discovery while a fresh session hand-rolled connects against it, retried
+`pair` into `InProgress`, and burned its own box link power-cycling the radio trying to recover.
+
+- `hr_link` writes a pidfile, **refuses to become a second holder**, and **lets go by itself** after
+  it has been linked to nothing for 10 min (`K250_HR_IDLE_REAP`) — the orphan case, self-healing.
+- `hr_link.py --check` now reports the link, whether discovery is on, **and any stray holder by pid
+  and age**; `--release` stops one.
+- `link_status` gained `hr_link_holder` and appends the same warning to its assessment, so the box
+  path sees the wedge too.
+- `SKILL.md` / `hr-play.md` state the two rules that were missing (and that the retired
+  `pepper-garmin-hr` had, which is why its absence hurt): **never write your own scan/connect
+  script** — use `hr_link`/`hr_drive` and run `--check` before improvising — and **never power-cycle
+  the radio during a scene**, which drops the box link and kills the run.
+
 ## 2.3.2 — carry over the one thing the retired HR skill knew
 
 `pepper-garmin-hr` — a standalone Garmin-HR stack, now retired — was a working toolchain pointed at a

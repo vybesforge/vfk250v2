@@ -189,6 +189,26 @@ def connected_devices():
         return None
 
 
+def _hr_link_holder(runtime, now):
+    """A live hr_link holding the adapter's discovery, as {'pid','age_seconds'} or None.
+
+    hr_link holds discovery ON forever BY DESIGN. One that outlived the session which started
+    it therefore owns the adapter: every later connect fails `InProgress` or `device not
+    found`, and neither error says why. That is worth naming out loud.
+    """
+    pidfile = runtime / 'hr_link.pid'
+    try:
+        pid = int(pidfile.read_text().split()[0])
+        age = now - pidfile.stat().st_mtime
+    except (OSError, ValueError, IndexError):
+        return None
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return None                      # gone; the pidfile is just stale
+    return {'pid': pid, 'age_seconds': round(age, 1)}
+
+
 def snapshot(runtime=None, proc=Path('/proc'), connected=None, now=None):
     runtime = runtime or Path(os.environ.get('XDG_CACHE_HOME', str(Path.home() / '.cache'))) / 'k250'
     now = time.time() if now is None else now
@@ -237,7 +257,13 @@ def snapshot(runtime=None, proc=Path('/proc'), connected=None, now=None):
                   'idle adapter.')
     else:
         action = 'IDLE: no known driver or named connected box. A single k250-status probe is now appropriate.'
+    result['hr_link_holder'] = _hr_link_holder(runtime, now)
     result['assessment'] = action
+    if result['hr_link_holder']:
+        h = result['hr_link_holder']
+        result['assessment'] += (f" NOTE: hr_link pid {h['pid']} has held discovery for "
+                                 f"{h['age_seconds'] / 60:.1f} min — it owns the adapter, because a "
+                                 "strap link outlived its session. Release it: hr_link.py --release")
     return result
 
 

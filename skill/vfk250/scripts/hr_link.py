@@ -14,16 +14,24 @@ TWO HARD-WON FACTS, encoded so nobody has to rediscover them:
    scan needs it. So the order is BLOCK FIRST, strap second. Enforced below,
    because getting it backwards costs a whole debugging session.
 
+AND THE TRAP HOLDING-FOREVER CREATES, which it also defends against: a holder that
+OUTLIVES its session silently owns the adapter, and every later connect fails
+`InProgress` / `device not found` with nothing to point at. So it writes a pidfile,
+refuses to become a second holder, reaps itself when it has held nothing for a
+while, and `--release` stops one. `--check` is what you run BEFORE improvising.
+
 Run it in the background; it prints STRAP LINKED once the watch is up, then holds
 the link (and reconnects if the watch sleeps). `hr_drive.py` then attaches by
 address — it does not need a scan of its own.
 
 Usage:  hr_link.py            link + hold
-        hr_link.py --check    report the link state and exit (safe to run anytime)
+        hr_link.py --check    report the link AND any stray holder, then exit
+        hr_link.py --release  stop a holder that outlived its session
 """
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -34,29 +42,73 @@ from hr_drive import resolve_addr   # the MAC pin: $K250_HR_ADDR or ~/.config/k2
 # Processes that own the BOX link. Mirrors link_status.DRIVERS; hr_drive is absent
 # on purpose (it holds the strap, never the box).
 BOX_DRIVERS = ("k250_play2.py", "k250_play.py", "k250_stim_play.py", "k250_ctl.py")
+PIDFILE = os.path.expanduser("~/.cache/k250/hr_link.pid")
 RETRY_EVERY = float(os.environ.get("K250_HR_RETRY", "8"))
 LINK_WAIT = float(os.environ.get("K250_HR_LINK_WAIT", "90"))
+# Held but linked to nothing for this long = orphaned by a session that ended. Let go, or the
+# next session inherits a wedged adapter and no way to see why.
+IDLE_REAP = float(os.environ.get("K250_HR_IDLE_REAP", "600"))
 REASON = ("On the watch: Settings -> Sensors & Accessories -> Broadcast Heart Rate -> Start, "
           "screen awake. Phone Bluetooth OFF. The broadcast sleeps after a few minutes.")
 
 
+def _run(cmd: list[str]) -> str:
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout
+    except Exception:
+        return ""
+
+
 def box_running() -> bool:
     """Is a box driver up? (If we can't tell, don't block the operator.)"""
-    try:
-        out = subprocess.run(["ps", "-eo", "cmd"], capture_output=True, text=True,
-                             timeout=10).stdout
-    except Exception:
+    out = _run(["ps", "-eo", "cmd"])
+    if not out:
         return True
     return any(d in out for d in BOX_DRIVERS)
 
 
 def connected(addr: str) -> bool:
+    return "Connected: yes" in _run(["bluetoothctl", "info", addr])
+
+
+def discovering() -> bool:
+    return "Discovering: yes" in _run(["bluetoothctl", "show"])
+
+
+def holder() -> tuple[int, float] | None:
+    """A live hr_link OTHER than this process: (pid, age_seconds). None if nobody holds."""
     try:
-        out = subprocess.run(["bluetoothctl", "info", addr], capture_output=True,
-                             text=True, timeout=10).stdout
-    except Exception:
-        return False
-    return "Connected: yes" in out
+        pid = int(open(PIDFILE).read().split()[0])
+        age = time.time() - os.path.getmtime(PIDFILE)
+    except (OSError, ValueError, IndexError):
+        return None
+    if pid == os.getpid():
+        return None
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return None                      # gone; the pidfile is just stale
+    return pid, age
+
+
+def clear_pidfile() -> None:
+    try:
+        os.unlink(PIDFILE)
+    except OSError:
+        pass
+
+
+def report(addr: str) -> None:
+    hold = holder()
+    print(f"strap {addr[-5:]}: " + ("LINKED" if connected(addr) else "not linked"))
+    print("discovery: " + ("ON" if discovering() else "off"))
+    if hold:
+        print(f"!! STRAY HOLDER: hr_link pid {hold[0]}, up {hold[1] / 60:.1f} min. It owns the "
+              "adapter, so any other connect fails InProgress / not-found. Release it:\n"
+              "     hr_link.py --release")
+    elif discovering():
+        print("!! discovery is ON but no hr_link owns it — something else has the adapter. "
+              "Stop it (`bluetoothctl scan off`) rather than improvising around it.")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -64,9 +116,29 @@ def main(argv: list[str] | None = None) -> int:
     addr = resolve_addr()
 
     if "--check" in argv or "-c" in argv:
-        print(f"strap {addr[-5:]}: " + ("LINKED" if connected(addr) else "not linked"))
+        report(addr)
         return 0
 
+    if "--release" in argv:
+        hold = holder()
+        if hold:
+            try:
+                os.kill(hold[0], signal.SIGTERM)
+                print(f"released hr_link pid {hold[0]} (had held {hold[1] / 60:.1f} min)")
+            except OSError as e:
+                print(f"could not signal pid {hold[0]}: {e}")
+        else:
+            print("no hr_link holder to release")
+        clear_pidfile()
+        _run(["bluetoothctl", "scan off"])
+        print("discovery: off")
+        return 0
+
+    hold = holder()
+    if hold:
+        print(f"REFUSED: another hr_link (pid {hold[0]}, up {hold[1] / 60:.1f} min) already holds "
+              "the adapter's discovery. Reuse it, or release it: hr_link.py --release", flush=True)
+        return 3
     if not box_running():
         print("REFUSED: start the block FIRST (run_block.py ...). Linking the strap turns the "
               "adapter's discovery ON and the block's own scan needs it free — in that order "
@@ -75,11 +147,18 @@ def main(argv: list[str] | None = None) -> int:
     if connected(addr):
         print(f"STRAP LINKED already ({addr[-5:]}) — nothing to do", flush=True)
         return 0
+    if discovering():
+        print("REFUSED: discovery is already ON but no hr_link owns it — stop it first "
+              "(`bluetoothctl scan off`); something else has the adapter.", flush=True)
+        return 3
 
     print(f"linking strap {addr[-5:]} — holding discovery ON (the bit that matters) ...",
           flush=True)
     bt = subprocess.Popen(["bluetoothctl"], stdin=subprocess.PIPE,
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
+    os.makedirs(os.path.dirname(PIDFILE), exist_ok=True)
+    with open(PIDFILE, "w") as fh:
+        fh.write(f"{os.getpid()} {time.time():.0f}\n")
 
     def say(line: str) -> None:
         if bt.stdin:
@@ -100,18 +179,29 @@ def main(argv: list[str] | None = None) -> int:
             if time.time() - t0 > LINK_WAIT:
                 say("scan off")
                 bt.terminate()
+                clear_pidfile()
                 print(f"REFUSED: no strap link after {LINK_WAIT:.0f}s. {REASON}", flush=True)
                 return 4
         if linked:
             break
 
     print(f"STRAP LINKED ({addr[-5:]}) — holding the session so the link stays up", flush=True)
+    last_linked = time.time()
     while True:                      # hold discovery; watch for the broadcast sleeping
         time.sleep(5)
-        if not connected(addr):
-            print("strap dropped — reconnecting. If it keeps happening, re-arm Broadcast HR; "
-                  + REASON, flush=True)
-            say(f"connect {addr}")
+        if connected(addr):
+            last_linked = time.time()
+            continue
+        if time.time() - last_linked > IDLE_REAP:
+            say("scan off")          # orphaned: let go instead of wedging the next session
+            bt.terminate()
+            clear_pidfile()
+            print(f"let go after {IDLE_REAP / 60:.0f} min linked to nothing — run hr_link again "
+                  "when you need the strap", flush=True)
+            return 0
+        print("strap dropped — reconnecting. If it keeps happening, re-arm Broadcast HR; "
+              + REASON, flush=True)
+        say(f"connect {addr}")
 
 
 if __name__ == "__main__":
