@@ -84,6 +84,7 @@ class Loop:
         self.level = level
         self.last_hr: int | None = None
         self.last_hr_at = 0.0
+        self._hr_task = None          # strong ref to the reader task (see run())
 
     def log(self, msg: str) -> None:
         print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
@@ -112,7 +113,8 @@ class Loop:
         addr = resolve_addr()
         while True:
             try:
-                async with BleakClient(addr, timeout=25) as c:
+                self.log(f"connecting to the strap (...{addr[-5:]}) ...")
+                async with BleakClient(addr, timeout=15) as c:
                     self.log("strap connected — HR streaming")
 
                     def cb(_, data: bytearray) -> None:
@@ -136,7 +138,10 @@ class Loop:
                      f"level cap {self.cap:g}"
                      + (f"  trace->{self.trace}" if self.trace else ""))
             self.send_level(self.level)
-        asyncio.create_task(self.read_hr())
+        # HOLD the reference: the event loop keeps only a weak one, so a bare
+        # create_task(...) can be garbage-collected before it ever connects — the
+        # reader then dies silently and no sample ever arrives.
+        self._hr_task = asyncio.create_task(self.read_hr())
         while True:
             await asyncio.sleep(TICK)
             now = time.time()
