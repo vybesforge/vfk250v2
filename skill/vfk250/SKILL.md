@@ -1,7 +1,7 @@
 ---
 name: vfk250
 description: "Use when driving a Kink K250-4S e-stim box over BLE — single or dual channel, with heart-rate monitoring and games."
-version: 2.4.2
+version: 2.4.3
 author: vybesforge
 license: Apache-2.0
 platforms: [linux, macos, windows]
@@ -194,7 +194,7 @@ IDLE → safe to launch (or make one direct probe). BUSY/CONFLICT → report the
 
 ## Firmware & protocol traps
 
-- **v2 firmware only.** PW is the percent itself (×1), MA apexes at 100 (a HIGHER MA = a FASTER stroke), PA writes are refused (the pattern is set by hand on the box). Any non-2.x major → the driver refuses, as does a missing `FV`. Details: `references/protocol.md`.
+- **v2 firmware only.** PW is the percent itself (×1) — verified on the box's LCD 2026-12-01 (writing 30 shows 30 %) — MA apexes at 100 with the direction still unresolved (below), PA writes are refused (the pattern is set by hand on the box). Any non-2.x major → the driver refuses, as does a missing `FV`. Details: `references/protocol.md`.
 - Plug status is **CA**, which must be requested explicitly (`{"CA": ""}`) — it is not in read-all. **PA slots lie**: verified live `CA=['Active','Active',...]` while `PA=['Rhythm',"UNPLUG'D",...]`.
 - **On v2 firmware the `PA` pattern NAME is unreadable too.** Every slot reports `Rhythm` no matter which pattern is actually selected on the box — verified 2026-11-20 on fw `2.00.09` (box set to another pattern by hand, `PA[0]` still `Rhythm`). So `PA` can confirm neither plug state nor the chosen pattern. Never treat a `Rhythm` reading as "the box is on Rhythm", and never use it to verify the wearer's selection — ask them.
 - **The MA (character) axis — one open question, and it must not be guessed.**

@@ -9,8 +9,8 @@ Radio SoC: Nordic nRF52840 (Raytac MDBT50Q module).
 
 | key | meaning | value |
 |---|---|---|
-| `PW` | Power, applies to the SELECTED channel (`AC`) | `"0".."100"` — the percent itself (v2) |
-| `MA` | Multi-Adjust = character / frequency axis — **HIGHER = FASTER stroke** | `"0".."100"`, apex 100 (v2) |
+| `PW` | Power, applies to the SELECTED channel (`AC`) | `"0".."100"` — the percent itself (v2). **Verified on the box's LCD 2026-12-01**, fw `2.00.09`: writing **30** shows **30 %** on the box. The dangerous direction is x100 — a 30 % run would then be 0.3 % — so re-check this axis first after any firmware change. (Software cannot check it: read-all does not report `PW`.) |
+| `MA` | Multi-Adjust = character axis (direction **unresolved** — see SKILL.md) | `"0".."100"`, apex 100 (v2) |
 | `PA` | Pattern slots, array of 4 | e.g. `["Waves","UNPLUG'D","UNPLUG'D","UNPLUG'D"]` — v2 REFUSES writes |
 | `AC` | Selected/active channel index | `"0".."3"` — refused for unplugged channels |
 | `MP` | Master power cap (box UI `L-05`..`L-100`) | `"5".."100"` — caps every channel regardless of software |
@@ -28,13 +28,15 @@ Device → host: notifications echo each accepted write as a one-key JSON object
 | axis | box range | units |
 |---|---|---|
 | `PW` | `"0".."100"` | the percent itself |
-| `MA` | `"0".."100"` | Multi Adjust — character, HIGHER = FASTER |
+| `MA` | `"0".."100"` | Multi Adjust — character; direction unresolved |
 | `PA` | — | **not writable** (the pattern is set by hand on the box) |
 
 This driver is **v2-only**: it refuses any firmware whose major is not 2, and it
-refuses outright when `FV` never arrives. The engine's own speed axis is 0..2500
-and `ma()` scales it onto the box's 0..100 (`value / 25`), so an over-range MA
-clamps — character pins at the top while power keeps moving.
+refuses outright when `FV` never arrives. The engine's own speed axis is `0..ma_top`
+(2500 by default; whatever the launch passed as `--frequency`), and `ma()` scales it
+onto the box's 0..100 **with the apex that launch used** — so an over-range MA clamps,
+and character pins at the top while power keeps moving. A caller can send `box_ma`
+(the box's own number) and the driver converts; it is the only component that can.
 
 ## Channel semantics
 

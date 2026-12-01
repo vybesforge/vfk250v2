@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.4.3 — the PW scale, verified on the box instead of inherited from the port
+
+`pw_scale` for v2 has been `1.0` since the port, on the reasoning that both output axes
+moved together. The MA side of that claim was measured by echo; the PW side never was,
+and it is the one that matters most: it carries the current.
+
+Measured at the box, 2026-12-01, fw `2.00.09`: with the driver writing 30, the box's
+own LCD reads **30 %**. So v2 PW really is the percent itself (`0..100`) — same
+scale as its MA axis, and the `x100` reading would have made every run tonight 0.3 %.
+
+Recorded in `references/protocol.md` and the SKILL.md traps, because a read-back in
+software cannot check this: **read-all does not report PW** (a link is not proof of
+output), so the box's LCD is the only instrument. Re-check it first after any firmware
+change.
+
 ## 2.4.2 — one owner for the MA mapping (the driver, not the CLI)
 
 2.4.0 made `speed N` speak the box's axis (0..100) and then did the conversion itself
