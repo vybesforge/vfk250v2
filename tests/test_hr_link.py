@@ -59,6 +59,26 @@ class HrLinkTest(unittest.TestCase):
         hr_link.connected = lambda a: True
         self.assertEqual(hr_link.main([]), 0)
 
+    def test_a_check_probe_is_not_a_holder(self):
+        """`--check` is documented safe to run at ANY time, so it must never read as a holder.
+
+        It did. A wrapper that polls `--check` while hr_link starts made hr_link REFUSE against
+        its own probe ("another hr_link (pids [..]) already holds the adapter") -- and the probe
+        is exactly the thing you reach for when a link will not come up.
+        """
+        real = hr_link._run
+        hr_link._run = lambda cmd: (
+            "  111 python3 /x/scripts/hr_link.py\n"                  # a real holder
+            "  222 python3 /x/scripts/hr_link.py --check\n"           # a probe
+            "  333 python3 /x/scripts/hr_link.py --release\n"         # a release
+            "  444 bash -c 'python3 /x/scripts/hr_link.py'\n"         # a shell wrapper
+        )
+        try:
+            found = hr_link.stray_holders()
+        finally:
+            hr_link._run = real
+        self.assertEqual(found, [111], f"{found} — only a real holder counts")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
