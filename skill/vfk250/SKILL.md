@@ -1,7 +1,7 @@
 ---
 name: vfk250
 description: "Use when driving a Kink K250-4S e-stim box over BLE — single or dual channel, with heart-rate monitoring and games."
-version: 3.0.7
+version: 3.0.8
 author: vybesforge
 license: Apache-2.0
 platforms: [linux, macos, windows]
@@ -141,8 +141,7 @@ own Pattern is set by hand). Ours is the stream of `PW` values, swappable live, 
 keeps its deadline and ceiling through the swap.
 
 The commands are *messages* to the running driver — it owns the single BLE link, so a
-mid-scene change cannot be a second client. Mechanism, and the paused/cache subtleties:
-`references/protocol.md`. What must not be got wrong:
+mid-scene change cannot be a second client. What must not be got wrong:
 
 - **`zero` ≠ `stop`** — zero keeps the link, the deadline and the scene; stop ends it.
 - **Exit 2 = NO DRIVER ANSWERED**: nothing was sent to the box, power is unchanged. Never

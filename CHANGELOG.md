@@ -1,5 +1,37 @@
 # Changelog
 
+## 3.0.8 — protocol.md stops arguing its own case
+
+Asked why the evidence and traps were in there at all: because it had become half reference and
+half *argument* -- dates of verification, how a value was measured, the internal control-file
+mechanism, reverse-engineering trivia, and the same axis described THREE times (a field row, an
+"output axes" table, and its own section).
+
+Worse than history: one paragraph was a **stale research note** -- "whether a SCALAR write reaches
+Pulse Adjust has never been tried" -- when the probe that answered it (refused) shipped weeks ago.
+A model reading that would have gone looking for a lever that had already been tested and found
+not to exist.
+
+Cut, with the facts accounted for rather than assumed:
+
+| gone | where the fact still lives |
+|---|---|
+| verification dates, "measured against real hardware", the radio SoC | `CHANGELOG.md` (its home) and git |
+| the control-channel mechanism (`control.json`, seq-tied ack, u16LE offset, paused/cache) | the code that implements it; the operator policy is in SKILL.md |
+| the per-platform probe commands | `link_status.py`, which actually runs them |
+| the Windows signal/`TerminateProcess` detail | a comment on each (and one clause added there) |
+| the literal `GP` list and the "Rhythm isn't in `GP` any more" story | the rule stays: read `GP`, never assume it |
+| the duplicated axis table and section | SKILL.md's axis rule, stated once |
+| the stale scalar-write open question | the probe result, in this file |
+
+protocol.md: **2,261 → 1,194 tok** (139 → 80 lines). Whole skill read: **8,433 → 7,347** -- which
+is now *below* where this session started (7,933), while carrying strictly more live content.
+
+Proven by the same token-level diff as the last two trims, audited item by item: no command, key,
+range, path or error string was dropped. The two candidates that looked real were checked -- every
+platform probe is in link_status.py, and the asyncio signal nuance is now a comment where it
+belongs.
+
 ## 3.0.7 — hr-play loses its duplicates
 
 The biggest single reference (2,343 tok, 28% of the whole skill's read) was carrying its own

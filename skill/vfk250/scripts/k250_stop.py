@@ -90,7 +90,8 @@ def kill_players():
     """Kill any running k250_play / k250_show so nothing re-sends power after we zero it.
 
     On Windows, os.kill(pid, SIGTERM) is TerminateProcess — abrupt, which is what a stop
-    wants, and the PW=0 writes below follow it.
+    wants, and it runs NO exit handler at all: the explicit PW=0 writes below are the ones
+    that matter, not anything the process would have done on its way out.
     """
     pids, why = player_pids()
     if why:

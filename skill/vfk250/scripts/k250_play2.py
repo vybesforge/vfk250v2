@@ -416,6 +416,8 @@ async def main() -> int:
                 loop = asyncio.get_running_loop()
                 loop.add_signal_handler(sig, sigint)
             except (NotImplementedError, RuntimeError):
+                # Windows: asyncio has no add_signal_handler there, so fall back to
+                # signal.signal -- the plain handler still zeroes before we exit.
                 signal.signal(sig, sigint)
 
         log(f"PLAY {a.pattern} base={a.base}% peak={a.peak}% secs={a.secs} (ch1)")
