@@ -1,7 +1,7 @@
 ---
 name: vfk250
 description: "Use when driving a Kink K250-4S e-stim box over BLE — single or dual channel, with heart-rate monitoring and games."
-version: 3.0.0
+version: 3.0.1
 author: vybesforge
 license: Apache-2.0
 platforms: [linux, macos, windows]
@@ -74,30 +74,19 @@ python3 scripts/run_block.py --cap CAP --level LVL --secs SECS --pattern tide
 - Read the log once: expect `PLAY <pattern> base=...%`, `PW` echoes while it runs, and at the end fresh `STATE: {"PW": 0}` lines with `all zeroed (ended)`. Only that fresh zero supports a "stopped/zero" claim.
 - **The log is compact.** Repeated identical `STATE:` lines collapse to one line plus `(previous repeated xN)`, so a five-minute run is ~200 tokens, not ~12,000. **Read it whole — do not `grep` around it.** A `PW: 0` always appears on a change, which is exactly what confirms a stop. `K250_STATE_RAW=1` restores one line per notification if you ever need the raw stream.
 - **Eight patterns are launchable** (the ones with a tuned envelope): `arc`, `compress`, `signature`, `speed_sweep`, `sweep_drop`, `swell`, `tease`, `tide`. The engine ships **65**; the full list is in `references/patterns.md`. To ask at runtime, cheapest first: `scripts/k250_control.py pattern --list`, or read `k250_codec.PATTERN_NAMES` (stdlib-only — the launcher pre-validates against it, so an unknown name is REFUSED before launch).
-- **Heart-rate play — FOUR steps, IN THIS ORDER** (why: `references/hr-play.md`):
-  1. `run_block.py ...` — the **block FIRST** (its scan needs the adapter's discovery free).
-  2. `hr_link.py` — **background it and leave it**; prints `STRAP LINKED` and holds the link
-     (`--check` reports it any time; REFUSES if no block is running).
-  3. `hr_drive.py --trace F --feed-only` — **background it too**; attaches by address. It can take
-     ~40 s to attach: a quiet first half-minute is NORMAL — do NOT kill it.
-  4. `hr_modes.py <mode> --cap N --secs S` — the game, in the FOREGROUND. Modes: `mirror punish
-     earned gate cooldown mixed reverse` + `tour`. Bands are a % of his measured HR; `--cap`/`--secs`
-     required; the log's `effective:` line gives the REAL bands (the blurb's numbers are defaults).
-  - Steps 2 and 3 MUST be background jobs — never foreground them with a timeout (the feed exits,
-    the trace goes stale, and the mode aborts `no fresh HR to calibrate`). Use the tool's background
-    flag, never `nohup`/`&`.
-  - Radio scripts need a python WITH bleak (`~/.vfk250/bin/python`, or `VK250_PY`): `run_block`
-    self-picks, `hr_drive` refuses clearly without it. Stale HR holds LOW, never escalates. The
-    watch sleeps — re-arm Broadcast HR, then `hr_link` again.
-  - **Never write your own scan/connect script.** Use `hr_link.py` / `hr_drive.py`. A hand-rolled
-    connect loses the BlueZ race and burns minutes; if the link won't come up, run
-    `hr_link.py --check` and act on what it says. Do not improvise around it.
-  - **A held link OUTLIVES the session that started it.** `hr_link` holds discovery forever, so one
-    left running when a session ends OWNS the adapter, and every later connect fails
-    `InProgress` / `device not found` with nothing to point at. `hr_link.py --check` names a stray
-    holder; `--release` clears it. **Run `--check` FIRST whenever the strap won't connect.**
-  - **Never power-cycle the radio during a scene** (`bluetoothctl power off/on`) — it drops the BOX
-    link and kills the run. That is recovery for a wedged adapter while nothing is playing.
+- **Heart-rate play — FOUR steps, IN THIS ORDER: `run_block` → `hr_link` → `hr_drive
+  --feed-only` → `hr_modes`. Read `references/hr-play.md` FIRST** — it is the whole
+  procedure (modes, bands, the `effective:` line). The four pitfalls that cost real
+  sessions:
+  - steps 2 and 3 MUST be background jobs — never a foreground timeout (the feed exits, the
+    trace goes stale, the mode aborts `no fresh HR to calibrate`);
+  - **never write your own scan/connect script** — use `hr_link.py` / `hr_drive.py`; a
+    hand-rolled connect loses the BlueZ race. Link won't come up → `hr_link.py --check` FIRST,
+    then act on what it says;
+  - **a held link OUTLIVES the session that started it** and then OWNS the adapter, so every
+    later connect fails `InProgress` with nothing to point at. `--check` names it, `--release`
+    clears it;
+  - **never power-cycle the radio during a scene** — it drops the box link and kills the run.
 - Optional envelope: `--base B --peak P` override the flat `--level` (both ≤ cap; the JSON record echoes level, base and peak).
 - Bounds enforced in launcher AND driver: `0 < level <= cap <= 100`, `1 <= secs <= 3600`.
 
@@ -145,33 +134,18 @@ are the same for a human's fingers.
 | `speed N` | MA / character, box **0..100** | a HIGHER MA = a FASTER, tighter stroke; **locked**, so a sweeping wave cannot undo it |
 | `pattern NAME` | the wave itself | the driver's OWN waveform — **not** the box's `PA` slot |
 
-**`pattern` is not the box's pattern.** The box refuses pattern (`PA`)
-writes over BLE entirely: its own slot is set BY HAND on the device and no software
-here changes it. What `pattern` swaps is the driver's local waveform — the stream of
-`PW` values it sends. That one is ours, and it is swappable live. The session's clock
-does not reset on a swap: he gets the new wave for the time remaining, and the run
-keeps its deadline, ceiling and link. An unknown name is acked `pattern-refused` —
-never silently ignored, never faked.
+**`pattern` swaps the DRIVER'S wave, not the box's slot** (the box refuses `PA` writes; its
+own Pattern is set by hand). Ours is the stream of `PW` values, swappable live, and the run
+keeps its deadline and ceiling through the swap.
 
-**How it works.** The box has ONE BLE link and the running driver owns it, so a
-mid-scene change cannot be a second BLE client. The command is a *message*:
-`k250_control.py` writes `control.json` in the runtime dir, the driver's
-`watch_control()` task reads it and acts, and the driver writes an **ack tied to
-the seq that asked** so the caller can tell "the driver did it" from "nobody was
-listening".
+The commands are *messages* to the running driver — it owns the single BLE link, so a
+mid-scene change cannot be a second client. Mechanism, and the paused/cache subtleties:
+`references/protocol.md`. What must not be got wrong:
 
-- `zero` writes `PW=0` on **every live channel**, not just the selected one, and
-  sets `paused`; the run keeps its link, its deadline and `stop=False`.
-  `w()`/`w_ch()` clamp to 0 while paused, so *every* pattern obeys without any
-  pattern knowing about pause. Zero writes still go through, so the tick doubles
-  as a keepalive at zero.
-- `resume` clears `paused` AND the power-write cache — otherwise the cache would
-  see the level as "unchanged" and he would stay at zero.
-- **Exit 2 = NO DRIVER ANSWERED**: nothing was sent to the box, power is
-  unchanged. That is not a zero and must never be reported as one. To get power
-  to zero with no driver running, that is `k250-stop` — it connects and kills.
-- A `zero` only reaches a driver that was started **after** this landed; a
-  driver already in memory keeps running its own code. If in doubt, `status`.
+- **`zero` ≠ `stop`** — zero keeps the link, the deadline and the scene; stop ends it.
+- **Exit 2 = NO DRIVER ANSWERED**: nothing was sent to the box, power is unchanged. Never
+  report it as a zero; with no driver running, zeroing power is `k250-stop`.
+- A `zero` only reaches a driver started **after** it landed. In doubt, `status`.
 
 ## Stop — the session ender
 
@@ -195,9 +169,9 @@ IDLE → safe to launch (or make one direct probe). BUSY/CONFLICT → report the
 ## Firmware & protocol traps
 
 - **Firmware 1.x is NOT supported — and the box SHIPS with v1.08**, so a new one is refused.
-  Update it with Kink's updater: https://www.kinkstore.com/estim/firmware/ . The driver refuses any non-2.x major, and
-  refuses when `FV` never arrives. PW is the percent itself, the box's MA is 0..100, PA
-  writes are refused. Details: `references/protocol.md`.
+  Update it with Kink's updater: https://www.kinkstore.com/estim/firmware/ . The driver refuses
+  any non-2.x major, and refuses when `FV` never arrives (the axis values themselves are in the
+  bullets below and in `references/protocol.md`).
 - **Both output axes are the box's own, `0..100`, and there is no conversion anywhere:**
   `PW` `0` = off, `100` = peak; `MA` `0` = slowest, `100` = fastest. Sent as written — no
   scaling, no apex of our own, no inversion. (Settled by feel on the box 2026-12-01, after

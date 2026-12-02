@@ -38,6 +38,26 @@ character pins there while power keeps moving -- so a pattern that asks for `250
 the top, silently. That is the one failure this shape allows, which is why
 `tests/test_speed_axis.py` scans the engine for an over-scale literal.
 
+## The control channel — mid-scene changes without a second BLE client
+
+The box has ONE BLE link and the running driver owns it, so a mid-scene change (`zero`,
+`resume`, `level`, `speed`, `pattern`, `kill`) cannot be another client. It is a *message*:
+`k250_control.py` writes `control.json` in the runtime dir, the driver's `watch_control()`
+task reads it and acts, and the driver writes an **ack tied to the seq that asked**, so a
+caller can tell "the driver did it" from "nobody was listening". (The box also echoes the
+sequence number at u16LE offset 3 of the decoded frame — nothing here needs that, but it is
+why the field exists.)
+
+- `zero` writes `PW=0` on **every live channel**, not just the selected one, and sets
+  `paused`; the run keeps its link, its deadline and `stop=False`. `w()`/`w_ch()` clamp to 0
+  while paused, so every pattern obeys without any pattern knowing about pause. Zero writes
+  still go through, so the tick doubles as a keepalive at zero.
+- `resume` clears `paused` AND the power-write cache — otherwise the cache would read the
+  level as "unchanged" and he would stay at zero.
+- `k250_control.py status` reads the last ack with no BLE at all.
+- One message slot: `control.json` holds a single message, so posting `level` then `speed`
+  back to back means the second clobbers the first. Wait for each ack.
+
 ## Channel semantics
 
 - `PW`/`MA` writes apply to the channel currently selected by `AC`. Multi-channel

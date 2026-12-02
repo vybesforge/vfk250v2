@@ -1,5 +1,41 @@
 # Changelog
 
+## 3.0.1 — the lean-out: the always-loaded file keeps rules, the references keep evidence
+
+Asked whether anything needed de-duping, so it was measured rather than guessed. What the
+model pays on EVERY turn is `SKILL.md` alone; the three references are read on demand. So the
+only number that matters:
+
+```
+every-turn cost   14,869 chars (~3,862 tok)  ->  12,661 chars (~3,289 tok)   -15%
+```
+
+Nothing was deleted from the *knowledge* -- it moved:
+
+- the four-step HR procedure's reasoning, and the four pitfalls that cost real sessions, are
+  now one line each and point at `references/hr-play.md`, which has carried the full procedure
+  all along;
+- the control-channel mechanism (`control.json`, the seq-tied ack, the paused/cache subtleties)
+  moved into `references/protocol.md`, where the rest of the protocol lives;
+- the firmware bullet stopped re-listing the axes it had already listed two bullets above.
+
+Exact-duplicate sentences across the four files: **zero** (checked mechanically). The overlap
+was always one fact stated twice in the file's own words, which is why this was a rewrite and
+not a delete. The rule belongs in SKILL.md, the evidence in a reference, and that is the shape
+now.
+
+Dead code out, all of it unused rather than broken:
+
+- `k250_codec.ack_seq()` -- nothing called it. Its fact (the box echoes the sequence number at
+  u16LE offset 3 of the decoded frame) moved onto `frame()`'s docstring and into protocol.md;
+- four imports in `k250_play.py` (`argparse`, `subprocess`, `signal`, `sys`), left over from
+  the `main()` deleted in 2.5.0, and `time` in `k250_stop.py`, which the read-based stop
+  confirmation in 2.6.0 made redundant.
+
+`references/protocol.md` grew by ~1.3k chars -- on demand, and it is where the mechanism
+belongs. Verified after: all 65 patterns still write identical MA (`tools/ma_stream_diff.py`),
+9/9 suites.
+
 ## 3.0.0 — one MA axis: the box's own. The translation layer is gone.
 
 "The mapping" existed because this project carried a SECOND speed axis: its own `0..2500`

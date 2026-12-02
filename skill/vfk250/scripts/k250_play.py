@@ -16,15 +16,11 @@ that session.
 Safety: every run ends with PW=0, and the caller's hardcap is what refuses to
 write above it.
 """
-import argparse
 import asyncio
 import json
 import os
-import subprocess
 import math
 import random
-import signal
-import sys
 import time
 
 from k250_codec import READ_ALL, PATTERN_NAMES

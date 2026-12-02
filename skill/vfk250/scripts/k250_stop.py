@@ -17,7 +17,6 @@ import os
 import signal
 import subprocess
 import sys
-import time
 
 from k250_ble import K250, find
 
