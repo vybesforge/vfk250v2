@@ -20,4 +20,6 @@ Derived from k250-forge:
 Original to vfk250:
   skill/vfk250/scripts/run_block.py     (lean V2 launcher, caller ceilings)
   skill/vfk250/scripts/link_status.py   (read-only ownership snapshot)
-  web/                                  (companion web app)
+
+The companion web app was original to this project too, and now lives in its own
+repo: https://github.com/vybesforge/vfk250-web (Apache-2.0).

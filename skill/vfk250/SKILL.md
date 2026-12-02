@@ -22,8 +22,9 @@ Self-contained driver for the Kink K250-4S 4-channel e-stim box over Bluetooth L
 Engine layer from the k250-forge project (Apache-2.0, see NOTICE). V2 differences:
 one driver code path for one or two channels (`k250_play2.py`), ceilings come from
 the caller (the wearer's word or the companion web page) instead of a limits file,
-and plug detection uses the authoritative `CA` array. The companion GUI lives in
-this repo under `web/` and works outside Hermes.
+and plug detection uses the authoritative `CA` array. The companion web app is its
+own repo now — https://github.com/vybesforge/vfk250-web — and it spawns the scripts
+in here; nothing in this skill depends on it.
 
 ## Setup (once per machine)
 
@@ -188,6 +189,10 @@ IDLE → safe to launch (or make one direct probe). BUSY/CONFLICT → report the
 - BlueZ wedge after a crashed scan (`org.bluez.Error.InProgress`): full `bluetoothctl power off && bluetoothctl power on` cycle; the HCI number can re-enumerate.
 - **Windows**: no BlueZ to wedge, and ownership/link come from the process list and a PnP node instead — the same two questions, different probes. Details: `references/protocol.md`.
 
-## Companion web app
+## Companion web app (separate repo)
 
-`web/` — FastAPI bridge + single-page UI for use outside Hermes: chat personas that drive the box via `[[stim]]` tags, per-channel ceiling sliders (the page is the ceiling authority), a queue that never stacks commands blindly, and optional portrait generation. See `web/README.md`.
+Not here any more — it is its own project: **https://github.com/vybesforge/vfk250-web**
+(FastAPI bridge + single-page UI: chat personas, per-channel ceilings, a stim queue,
+portrait generation). It spawns the scripts in this skill, so a checkout of this repo is
+its runtime dependency and `config.yaml → k250` points at it. Nothing in this skill
+imports or needs the app.
