@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — one queue, one ceiling, no HR game on top of a pattern
+
+- **HR game and pattern are mutually exclusive.** Games need the plain `flat` carrier block. The
+  driver publishes `driver-state.json`; a game takes `hr-game.lock`. `hr_modes` / `hr_drive`
+  refuse a non-flat block, the driver refuses a non-flat `pattern` swap mid-game, `run_block`
+  refuses a non-flat start under a game. One game at a time. Clear reason, exit 3.
+- **Control channel is an append-only queue** (`control/NNNNNNNNN.json`, per-seq acks). A `zero`
+  can no longer be overwritten by the next message; `kill` runs first; an HR `level`
+  (`source: "hr"`) can never lift a zero (`level-held`).
+- **One ceiling per channel.** `channel_caps` / `cap_for` (a dead V2 leftover) are gone; `ceilings`
+  is enforced once at the final PW write, under the lock, after scaling and slew, floored to an
+  integer (12.6 -> 12). `Player` now owns `w_ch` / `ma_ch` / `force_zero` and the lock.
+- **Caches:** `speed` clears the MA cache on every channel; the channel select (AC) is re-sent
+  every ~2 s and on every zero.
+
 ## 3.1.0 — a cap you can move, a hold that was a trap, and a silence that lied
 
 On-the-box session against fw 2.00.09 with a live HR game running. Two things asked for by the

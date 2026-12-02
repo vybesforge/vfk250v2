@@ -26,6 +26,7 @@ https://github.com/vybesforge/vfk250-web — this skill does not need it.
 6. A failed launch ends the attempt: report once. No retries, no escalation, never raise power to diagnose silence.
 7. The launcher exits immediately; playback keeps running. Do not wrap it in `timeout` or pipe it to `head`.
 8. `zero` is not stop. `zero` writes PW=0 and keeps the scene. `kill` / `k250_stop.py` ends the run.
+9. A heart-rate game and a pattern never run together. HR play needs `--pattern flat`; anything else is refused.
 
 ## Setup (once per machine)
 
@@ -81,7 +82,7 @@ nothing was sent, power is unchanged. Do not call that a zero. With no driver, u
 | End the run | `"$VK250_PY" scripts/k250_control.py kill` |
 | Read the last ack (no BLE) | `"$VK250_PY" scripts/k250_control.py status` |
 
-After `zero`, pattern ticks stay at PW=0 until `level N` or `pattern NAME`. There is no `resume`. `zero --channel N` targets one channel; default is every live channel.
+After `zero`, pattern ticks stay at PW=0 until a person runs `level N` or `pattern NAME` (an HR game's level cannot lift it). There is no `resume`. `zero --channel N` targets one channel; default is every live channel.
 
 Do not mix the axes: `level` is power, `speed` is character, `pattern` is which driver wave is running.
 
@@ -106,7 +107,8 @@ The driver refuses both channels if ch2 is not **Active** in `CA`. Set each driv
 
 ## Heart-rate play
 
-Four steps, in this order: `run_block` → `hr_link` → `hr_drive --feed-only` → `hr_modes`.
+Four steps, in this order: `run_block --pattern flat` → `hr_link` → `hr_drive --feed-only` → `hr_modes`.
+The block **must** be `flat`: a game sets power and speed itself and cannot share with a pattern. A non-flat block, or a second game, is refused (exit 3) with the reason. While a game runs, `pattern X` (X not flat) is refused too. To get a pattern back: end the game first.
 Run steps 2–3 in the background. Do not write your own scan or connect. Full procedure: `references/hr-play.md`. Tuning: `references/hr-tuning.md`.
 
 ## Firmware and axes

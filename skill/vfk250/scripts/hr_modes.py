@@ -97,10 +97,11 @@ def send(pw: float | None = None, ma: float | None = None, cap: float = 0.0) -> 
     """Post a live level and/or speed to the running block. Returns False if nobody acked."""
     ok = True
     if pw is not None:
-        msg = k250_control.send("level", level=round(max(0.0, min(cap, pw)), 1), channel=0)
+        msg = k250_control.send("level", level=round(max(0.0, min(cap, pw)), 1), channel=0,
+                                   source="hr")
         ok = k250_control.wait_ack(msg["seq"], ACK_TIMEOUT) is not None and ok
     if ma is not None:
-        msg = k250_control.send("speed", ma=round(_ma_band(ma), 1))
+        msg = k250_control.send("speed", ma=round(_ma_band(ma), 1), source="hr")
         ok = k250_control.wait_ack(msg["seq"], ACK_TIMEOUT) is not None and ok
     return ok
 
@@ -253,8 +254,41 @@ BLURB = {
 }
 
 
+def _claim(who: str) -> tuple[str | None, str | None]:
+    """Take the HR-game lock, after checking the running block is on the flat carrier.
+
+    A HEART-RATE GAME AND A PATTERN DO NOT RUN TOGETHER: this game posts power and
+    speed every tick, and a mother pattern would fight it on every tick of its own.
+    Returns (how, None) on success — how is 'new' (release it) or 'mine' — or
+    (None, reason) with plain words to show the person."""
+    st = k250_control.read_driver_state()
+    if st:
+        prob = k250_control.carrier_problem(st.get("patterns") or [])
+        if prob:
+            return None, prob
+    how = k250_control.hr_lock_acquire(who)
+    if how is None:
+        h = k250_control.hr_lock_holder() or {}
+        return None, (f"another heart-rate game is already running ({h.get('who')}, "
+                      f"pid {h.get('pid')}). One at a time — stop it first.")
+    return how, None
+
+
 def run_mode(name: str, secs: float, cap: float, calib: bool = True,
              capfile: str | None = None, **kw) -> None:
+    how, why = _claim(f"hr_modes {name}")
+    if why:
+        log(f"  !! REFUSED: {why}")
+        return
+    try:
+        _run_mode(name, secs, cap, calib, capfile, **kw)
+    finally:
+        if how == "new":
+            k250_control.hr_lock_release()
+
+
+def _run_mode(name: str, secs: float, cap: float, calib: bool = True,
+              capfile: str | None = None, **kw) -> None:
     fn = MODES[name]
     log(f"=== {BLURB[name]} ===")
     if capfile:
@@ -371,6 +405,16 @@ def main(argv=None) -> int:
               file=sys.stderr)
         return 2
 
+    if name != "tour" and name not in MODES:
+        print(f"unknown mode {name!r}. one of: {', '.join(MODES)} | tour", file=sys.stderr)
+        return 2
+    # Claim the power BEFORE touching the block — including the `rest` in the finally
+    # below, which would otherwise post a level into a pattern we were refused.
+    how, why = _claim(f"hr_modes {name}")
+    if why:
+        print(f"REFUSED: {why}", file=sys.stderr)
+        return 3
+
     signal.signal(signal.SIGTERM, _sig)
     signal.signal(signal.SIGINT, _sig)
     try:
@@ -391,6 +435,8 @@ def main(argv=None) -> int:
             rest(cap)
         except Exception:
             pass
+        if how == "new":
+            k250_control.hr_lock_release()
     return 0
 
 

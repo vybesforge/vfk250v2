@@ -112,6 +112,17 @@ def main(argv=None):
         print('REFUSED: ' + '; '.join(errs), flush=True)
         return 2
 
+    # A heart-rate game and a pattern do not run together: while one owns the power,
+    # a block may only start on the plain flat carrier.
+    from k250_control import hr_lock_holder, carrier_problem
+    _held = hr_lock_holder()
+    _bad = carrier_problem([a.pattern] + ([a.pattern2] if dual else [])) if _held else None
+    if _bad:
+        print(f"REFUSED: a heart-rate game ({_held.get('who')}) owns the power. "
+              f"Start with --pattern flat" + (" --pattern2 flat" if dual else "")
+              + ", or stop the game first.", flush=True)
+        return 3
+
     state = snapshot()
     if not state['assessment'].startswith('IDLE:'):
         print('BLOCKED: ' + state['assessment'] + ' Report once; do not retry or recover.',

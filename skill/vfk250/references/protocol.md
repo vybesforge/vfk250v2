@@ -38,8 +38,15 @@ when `FV` never arrives.
   channels `CA` calls `Active`, and every `PA` slot reads `Rhythm` whatever is selected — so
   neither is a read of anything; ask the wearer.
 - `AC=n` is refused while channel n is unplugged.
-- One message slot: `control.json` holds a single message, so back-to-back posts clobber each
-  other — wait for each ack.
+- Control channel = an append-only queue: one file per message (`control/NNNNNNNNN.json`), one
+  ack per seq (`ack/NNNNNNNNN.json`). The driver reads every message in seq order, `kill` first, so
+  a `zero` cannot be overwritten by a later `level`. An HR `level` (`source: "hr"`) never lifts a
+  zero. `control.json` / `control-ack.json` still mirror the latest message / ack.
+- `driver-state.json` = what the running driver plays; `hr-game.lock` = an HR game owns the power.
+  They back the rule "an HR game and a pattern do not run together" (carrier = `flat`).
+- One ceiling per channel (`--cap` / `--cap2`), enforced once at the final PW write under the
+  write lock, after level scaling and slew. The integer sent is floored to it (12.6 → 12, never 13).
+  The box re-gets the channel select (AC) every ~2 s and on every zero, and MA after any `speed`.
 
 ## Character: one axis, and it is the box's
 

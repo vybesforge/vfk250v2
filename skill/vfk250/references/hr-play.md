@@ -1,5 +1,12 @@
 # HR play — drive the box off the wearer's live heart rate
 
+**A heart-rate game and a pattern do not run together.** The game sets power and speed itself,
+every tick, so the block under it must be the plain `flat` carrier (`--pattern flat`). A block on
+any other pattern is REFUSED by `hr_modes` / `hr_drive` with the reason in plain words, and while a
+game is running the driver refuses a `pattern` swap to anything but `flat`, and `run_block`
+refuses to start a non-flat pattern. One game at a time. Want a pattern again? Stop the game,
+then `pattern NAME`.
+
 **One path: `scripts/hr_modes.py`.** It reads the latest HR sample and posts `level` (POWER) /
 `speed` (MA) to a RUNNING block over the control channel. One process holds the watch link, one
 drives the box — never two watch connections, never a second BLE client.
@@ -9,7 +16,7 @@ Choosing a mode's numbers, and the internals you need while debugging a run: `hr
 ## The recipe (four commands — the order is load-bearing)
 
 ```bash
-python3 scripts/run_block.py --cap CAP --level L --secs S --pattern tide      # 1. BLOCK FIRST
+python3 scripts/run_block.py --cap CAP --level L --secs S --pattern flat      # 1. BLOCK FIRST (flat carrier)
 python3 scripts/hr_link.py                                                    # 2. background it
 python3 scripts/hr_drive.py --trace ~/.cache/k250/hr-live.json --feed-only    # 3. background it
 python3 scripts/hr_modes.py <mode> --cap CAP --secs S                         # 4. the game
@@ -66,7 +73,8 @@ the box — the box's power is independent), so `link_status.py` reports BUSY un
 **A warm hold sets the POWER to 0 with `level 0`.** `zero` also writes PW=0 and keeps the
 link, but pattern ticks then stay at 0 until an explicit `level N` or `pattern NAME`. There
 is no `resume`. The warm hold uses `level 0` so the next scene's own `level` writes restore
-power immediately. A live `hr_modes` / `hr_drive` level stream will also lift a `zero`.
+power immediately. An HR game's `level` can NOT lift a `zero` (the driver acks it `level-held`
+and ignores it); only a person's `level N` or a `pattern NAME` does.
 
 **Two silences:**
 

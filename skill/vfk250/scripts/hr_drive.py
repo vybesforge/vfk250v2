@@ -29,7 +29,6 @@ Safety:
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 import signal
 import sys
@@ -112,7 +111,7 @@ class Loop:
             return                             # a pattern is driving; only HR is ours
         n = max(0.0, min(self.cap, value))
         try:
-            k250_control.send("level", level=round(n, 1), channel=0)
+            k250_control.send("level", level=round(n, 1), channel=0, source="hr")
         except Exception as e:
             self.log(f"control write failed: {e}")
 
@@ -248,15 +247,33 @@ def main(argv=None) -> int:
               "(or set VK250_PY).", file=sys.stderr)
         return 2
 
+    # DRIVER mode moves power itself, so it is an HR game: it needs the flat carrier
+    # and the HR lock, same as hr_modes. (--feed-only only reads the strap.)
+    owns = None
+    if not feed_only:
+        st = k250_control.read_driver_state()
+        prob = k250_control.carrier_problem(st.get("patterns") or []) if st else None
+        if prob:
+            print(f"REFUSED: {prob}", file=sys.stderr)
+            return 3
+        owns = k250_control.hr_lock_acquire("hr_drive")
+        if owns is None:
+            h = k250_control.hr_lock_holder() or {}
+            print(f"REFUSED: another heart-rate game is already running "
+                  f"({h.get('who')}, pid {h.get('pid')}). One at a time.", file=sys.stderr)
+            return 3
+
     loop = Loop(trace, feed_only, cap or 100.0, level)
 
     def shutdown(*_):
+        if owns == "new":
+            k250_control.hr_lock_release()
         if feed_only:
             loop.log("SHUTDOWN — feed-only, leaving the box to the pattern")
             sys.exit(0)
         loop.log("SHUTDOWN — dropping the level to 0")
         try:
-            k250_control.send("level", level=0, channel=0)
+            k250_control.send("level", level=0, channel=0, source="hr")
         except Exception as e:
             loop.log(f"zero on exit FAILED: {e}")
         sys.exit(0)
@@ -267,6 +284,9 @@ def main(argv=None) -> int:
         asyncio.run(loop.run())
     except KeyboardInterrupt:
         shutdown()
+    finally:
+        if owns == "new":
+            k250_control.hr_lock_release()
     return 0
 
 

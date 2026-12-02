@@ -26,8 +26,9 @@ and the traps are in `hr-play.md`.
   so a control-channel mode looks "dead after 4 s" if you read the wrong one.
 - `ctl.box.PW` / `.MA` are intermittent write echoes; a `None` snapshot means no frame landed that
   instant. Log HR beside them so the coupling is visible.
-- **Send POWER every tick, CHARACTER only when it moved**, and wait for each ack: `control.json`
-  holds ONE message, so back-to-back posts clobber each other, and `send()` returns False when
-  nobody answers (prove a driver is listening first).
+- **Send POWER every tick, CHARACTER only when it moved**, and wait for each ack. The control
+  channel is a queue (one file per message, `control/NNNNNNNNN.json`), so nothing is lost, but a
+  game that does not wait for its ack has no idea whether it landed; `send()` returns False when
+  nobody answers (prove a driver is listening first). Games post with `source="hr"`.
 - MA is the box's own `0..100`, higher = faster (99 ≈ 4 beats/s, 1 ≈ 0.25/s), and the games send
   that number as-is. Character only — it is not the level.

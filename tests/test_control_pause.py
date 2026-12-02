@@ -18,7 +18,6 @@ Drives the REAL Player against a stub box; no radio, no box.
 Run: python3 tests/test_control_pause.py
 """
 import asyncio
-import json
 import os
 import sys
 import tempfile
@@ -254,7 +253,7 @@ async def test_speed_lock():
     task = asyncio.create_task(pl.watch_control())   # a driver must be listening
     await asyncio.sleep(0.3)
 
-    pl._ma = None
+    pl._ma_sent.clear()
     box.sent.clear()
     await pl.ma(60)
     check("unlocked, the pattern's own value goes out as-is (60 -> box MA 60)",
@@ -265,7 +264,7 @@ async def test_speed_lock():
     check("speed acknowledged", (ack or {}).get("state") == "speed", str(ack))
     check("driver holds the lock", pl.ma_lock == 95.0, str(pl.ma_lock))
 
-    pl._ma = None
+    pl._ma_sent.clear()
     box.sent.clear()
     await pl.ma(20)                        # the pattern keeps sweeping...
     vals = [o.get("MA") for o in box.sent if "MA" in o]
@@ -276,7 +275,7 @@ async def test_speed_lock():
     ack = await control.ack_wait(msg["seq"], 3.0)
     check("--auto released the lock", pl.ma_lock is None, str(pl.ma_lock))
 
-    pl._ma = None
+    pl._ma_sent.clear()
     box.sent.clear()
     await pl.ma(20)
     check("the wave drives character again (20 -> box MA 20)",
