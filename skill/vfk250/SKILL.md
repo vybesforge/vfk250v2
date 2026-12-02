@@ -1,7 +1,7 @@
 ---
 name: vfk250
 description: "Use when driving a Kink K250-4S e-stim box over BLE — single or dual channel, with heart-rate monitoring and games."
-version: 3.0.1
+version: 3.0.2
 author: vybesforge
 license: Apache-2.0
 platforms: [linux, macos, windows]
@@ -123,8 +123,9 @@ and keeps the scene; stop ends the run.
 "$VK250_PY" scripts/k250_control.py status      # read the last ack; no BLE, no box
 ```
 
-`k250-zero` / `k250-resume` / `k250-level` / `k250-speed` / `k250-pattern` in `scripts/`
-are the same for a human's fingers.
+`scripts/k250 <verb>` is the same for a human's fingers (`k250 zero`, `k250 speed 80`,
+`k250 --help`), and the old per-verb names — `k250-zero`, `k250-resume`, `k250-level`,
+`k250-speed`, `k250-pattern` — are thin aliases for it.
 
 **`level` vs `speed` vs `pattern` — three different axes, do not mix them up:**
 

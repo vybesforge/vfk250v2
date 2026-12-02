@@ -1,5 +1,34 @@
 # Changelog
 
+## 3.0.2 — one front door for the live channel, and the dead `pause` verb goes
+
+Five wrapper scripts (`k250-zero`, `-resume`, `-level`, `-speed`, `-pattern`) each carried the
+same ~25 lines of boilerplate: symlink resolution, `K250_DIR`/`VK250_PY` handling, the
+"cannot run" guard, the venv fallback. Five copies of a path bug waiting to happen, and five
+places to fix the next time the interpreter moves.
+
+There is now ONE dispatcher, `scripts/k250`, with the logic and the docs in one place:
+
+```
+k250 zero | resume | level 34 | speed 80 | speed --auto | pattern tease | kill | status
+k250 --help        # the same list, from the script itself
+```
+
+The five old names still work — they are three-line aliases into it (6,965 bytes of
+boilerplate down to 882), so fingers that already know them are unaffected, and the
+zero-is-not-stop warning is stated once instead of five times.
+
+**And the `pause` verb is gone.** It was a synonym for `zero` (`cmd = "zero" if a.cmd ==
+"pause"`) that nothing called — not the docs, not the web app, not a single test. The driver's
+`paused` STATE stays; only the second name for the same command went. `k250 pause` now exits 2
+and says so rather than silently doing a zero.
+
+The `docs/ON-THE-BOX.md` section is still called "the pause channel" — that is the feature's
+name in prose, and it stays.
+
+Verified: 9/9 suites, and the no-driver contract by hand — `k250 level 34` with nothing
+running exits 2, sends nothing, and says so.
+
 ## 3.0.1 — the lean-out: the always-loaded file keeps rules, the references keep evidence
 
 Asked whether anything needed de-duping, so it was measured rather than guessed. What the

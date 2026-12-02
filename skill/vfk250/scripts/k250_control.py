@@ -149,7 +149,7 @@ async def ack_wait(seq: int, timeout: float = 3.0) -> dict | None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         description="zero / resume / level / kill a RUNNING k250 driver without guessing")
-    ap.add_argument("cmd", choices=["zero", "pause", "resume", "level", "speed",
+    ap.add_argument("cmd", choices=["zero", "resume", "level", "speed",
                                     "pattern", "kill", "status"])
     ap.add_argument("n", nargs="?", default=None,
                     help="level: percent. speed: the box's MA, 0..100. "
@@ -165,7 +165,7 @@ def main(argv=None) -> int:
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args(argv)
 
-    cmd = "zero" if a.cmd == "pause" else a.cmd
+    cmd = a.cmd
 
     if cmd == "status":
         ctl, ok = read_control(), read_ack()
