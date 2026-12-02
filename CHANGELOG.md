@@ -1,5 +1,31 @@
 # Changelog
 
+## 3.0.7 — hr-play loses its duplicates
+
+The biggest single reference (2,343 tok, 28% of the whole skill's read) was carrying its own
+weight twice:
+
+- **the four-command recipe appeared VERBATIM in two sections.** The wiring section's copy is
+  gone and it now points at the one copy -- which is also where `BLOCK FIRST` keeps its emphasis,
+  since that order is the trap that costs a whole debugging session.
+- **"no `0x180D` advertiser → re-arm Broadcast HR" and "never power-cycle the radio mid-run"**
+  were each stated twice, once in the wiring bullets and again in the triage list. The list cites
+  the rules now instead of repeating them.
+- a fixed-bug story (run without bleak and it "died as `Task exception was never retrieved`") and
+  the "no env-var map, no FIFO" contrast with mechanisms that no longer exist.
+- the one-message-slot mechanism sentence, which `protocol.md` owns; the policy stays here.
+
+**Proven not to have dropped anything:** a token-level check against the previous revision —
+every command, path, env var, UUID, error string and number — with the only absences being the
+deliberate cuts above. One real loss it caught: the `BLOCK FIRST` emphasis, which is back.
+
+2,343 → 2,128 tok. Whole skill read: 8,564 → **8,433** (7,933 at 2.3.4).
+
+**Is it as small as it can get? Yes, materially.** What is left is a mode table, a structural
+BlueZ explanation, a 5-step triage order, and tuning rules with numbers in them — content, not
+padding. The only way to shrink it further is to delete a rule, and the header of this file says
+which order those cost a session.
+
 ## 3.0.6 — no history lessons in the skill
 
 A skill is instructions for the box as it is NOW. Narrating what an earlier version of the code
