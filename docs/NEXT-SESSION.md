@@ -12,7 +12,7 @@ changed this session and has *not* been felt by a human.
 
 | | |
 |---|---|
-| `~/vfk250` | the skill. **Version 3.0.3.** 17 commits unpushed — `origin/master` is still `2.3.4`, so the wearer has never run any of this |
+| `~/vfk250` | the skill. **Version 3.0.4.** Everything since 2.3.4 is unpushed (`git log --oneline origin/master..HEAD` — count it, don't trust this line), so the wearer has never run any of it |
 | `~/vfk250-web` | the web app, extracted into its own repo this session (13 commits, **no remote yet**) |
 | the box | `Kx250-4S`, fw `2.00.09--v2.00.09`, last left at rest with no driver running |
 | pushed | nothing, either repo |
@@ -221,7 +221,7 @@ VK250_PY=~/.vfk250/bin/python .venv/bin/python server.py    # http://localhost:6
 ## Then — publishing (both repos, only when he says go)
 
 ```bash
-cd ~/vfk250   && git push origin master          # 17 commits: 2.4.0 .. 3.0.3+  (origin = vfk250v2)
+cd ~/vfk250   && git push origin master          # everything since 2.3.4 (origin = vfk250v2)
 gh repo create vybesforge/vfk250-web --public --source ~/vfk250-web --push
 ```
 

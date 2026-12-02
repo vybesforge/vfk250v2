@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# --- help ---
 # k250 — the live control channel, one entry point.
 #
 # Every mid-scene change is a MESSAGE to the running driver (it owns the box's only
@@ -23,6 +24,7 @@
 # Exit 0 = the running driver did it. Exit 2 = NO DRIVER ANSWERED: nothing was sent to
 # the box and power is UNCHANGED — that is not a zero, and must never be reported as
 # one. If you need power at zero and no driver is running, that is `k250-stop`.
+# --- end help ---
 set -u
 
 # Resolve our own location through symlinks (there is no `readlink -f` on macOS).
@@ -39,7 +41,7 @@ CMD="${1:-}"
 case "$CMD" in
   zero|resume|level|speed|pattern|kill|status) shift ;;
   ""|-h|--help)
-    sed -n '2,26p' "$SELF" | sed 's/^# \{0,1\}//'
+    sed -n '/^# --- help ---$/,/^# --- end help ---$/p' "$SELF" | sed 's/^# \{0,1\}//'
     exit 0 ;;
   *)
     echo "k250: '$CMD' is not a command. Use: zero, resume, level, speed, pattern, kill, status" >&2

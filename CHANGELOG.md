@@ -1,5 +1,33 @@
 # Changelog
 
+## 3.0.5 — the front door gets a guard, and its help stops depending on line numbers
+
+`scripts/k250` prints its own header comment as `--help` -- by LINE RANGE (`sed -n '2,26p'`).
+So adding or deleting one comment line silently changed what a caller reads: one line more and
+the output ends with `set -u`, one line fewer and a verb disappears from the list. It is
+marker-delimited now (`# --- help ---` .. `# --- end help ---`), so the text and the output
+cannot drift apart.
+
+And the dispatcher introduced a silent-failure class worth pinning. A verb added to
+`k250_control.py` that the dispatcher keeps rejecting reads to a caller as a BROKEN BOX, not as
+CLI drift -- the worst shape of failure, because it sends the next session debugging the radio.
+`tests/test_cli_surface.py` asserts:
+
+- the dispatcher's verb list and `k250_control.py`'s argparse choices are IDENTICAL;
+- each of the five aliases dispatches the verb its name promises, and is a thin alias rather
+  than a second implementation;
+- `--help` works with no venv and no box in the picture, and shows the header rather than
+  script code;
+- an unknown verb exits 2 -- never 0, never mimicking a zero.
+
+It needs no BLE, no box and no venv: every path it walks returns before the interpreter is
+resolved. 10/10 suites.
+
+Also: `docs/NEXT-SESSION.md` no longer states a commit count that rots (it tells the next
+session to count), and the remotes were audited -- `origin` (vfk250v2) and `k250-forge` are the
+live ones; `k250v2` is private-but-reachable and `vfk250-mistake` is the abandoned repo, both
+left in place because deleting a remote link is a judgement about the org, not a cleanup.
+
 ## 3.0.4 — the prose catches up with the axis, and the next session gets a plan
 
 Flipping the values in 3.0.0 fixed the code and left the words behind. Seventeen docstrings,
