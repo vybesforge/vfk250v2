@@ -286,15 +286,26 @@ def run_mode(name: str, secs: float, cap: float, calib: bool = True,
     t0 = time.time()
     last_print = 0.0
     last_ma = None
+    stale_warned = False
     while time.time() - t0 < secs and not _stop["flag"]:
         # Re-read the cap EVERY TICK, so a change lands in ~TICK s -- and clamp every write to
         # it, so a drop bites immediately even if a game misbehaves.
         c = live_cap(cap, capfile)
         hr, age = hr_now()
         if hr is None or (age is not None and age > STALE):
+            # Announce the transition, once. This branch `continue`s before the periodic print,
+            # so without this the mode goes SILENT while it holds the floor -- and the wearer
+            # just feels nothing, with no idea the feed died.
+            if not stale_warned:
+                log(f"  !! HR STALE (last sample {age:.0f}s ago) — holding at the floor, never "
+                    f"escalating. Re-arm Broadcast HR on the watch.")
+                stale_warned = True
             send(pw=PW_FLOOR, ma=MA_MIN, cap=c)       # stale: hold LOW, never escalate
             time.sleep(TICK)
             continue
+        if stale_warned:
+            log("  HR back — resuming")
+            stale_warned = False
         pw, ma = fn(st, hr, base=base, cap=c, **kw)
         ma = clamp(ma, MA_MIN, MA_MAX)
         # One message slot: send POWER every tick, CHARACTER only when it moved, and wait

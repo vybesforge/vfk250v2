@@ -141,6 +141,22 @@ def main():
           str(sorted(set(caps))))
     check("and never exceeded the wearer's ceiling", max(caps) <= 90.0, str(max(caps)))
 
+    # A stale feed must not be SILENT: the wearer feels the floor and needs to know why.
+    print("\nhr_modes — a dead feed is announced, not silent:")
+    sent, msgs = [], []
+    real_send, real_hr, real_log = hm.send, hm.hr_now, hm.log
+    hm.send = lambda pw=None, ma=None, cap=0.0: (sent.append(pw), True)[1]
+    hm.hr_now = lambda: (95.0, 99.0)          # a sample 99 s old -> STALE
+    hm.log = msgs.append
+    try:
+        hm.run_mode("mixed", 1.1, 40.0, calib=False)
+    finally:
+        hm.send, hm.hr_now, hm.log = real_send, real_hr, real_log
+    check("it SAYS the feed went stale", any("STALE" in m for m in msgs), str(msgs[-2:]))
+    check("it says how to fix it", any("Broadcast HR" in m for m in msgs), str(msgs[-2:]))
+    check("and it holds at the FLOOR, never at the cap",
+          all(p is None or p in (hm.PW_FLOOR, hm.REST_PW) for p in sent), str(sent))
+
     print("\nhr_modes — control channel is acked vs refused:")
     send_msg = {}
 
