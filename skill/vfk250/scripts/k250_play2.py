@@ -105,10 +105,9 @@ class DualPlayer(kp.Player):
     async def ma(self, value: float):
         """Apply the character (MA) to EVERY driven channel.
 
-        The inherited `watch_control` (`speed`) calls this single-channel entry
-        point. It used to raise here, which killed the control task mid-run and
-        left a live session with no working pause/zero channel — so fan it out
-        per channel, exactly like `ma_ch`."""
+        The inherited `watch_control` (`speed`) calls this single-channel entry point. A
+        raise here would kill the control task mid-run and leave a live session with no
+        working zero channel, so it fans out per channel instead, exactly like `ma_ch`."""
         for ch in (self.channels or [0]):
             await self.ma_ch(ch, value)
 
@@ -222,9 +221,8 @@ async def _zero_reported(k, chans, tries: int = 3) -> bool:
 async def _play_waves(pl, chans, names, bases, peaks) -> None:
     """Run the wave(s) for the run's remaining time, swapping ch1's live.
 
-    A `pattern` command sets `pl.pattern_next`; THIS loop is the only thing that
-    consumes it. The driver used to `gather()` the pattern coroutines and ignore a
-    swap entirely, so `pattern NAME` acked and logged while the wave never changed.
+    A `pattern` command sets `pl.pattern_next`; THIS loop is the only thing that consumes
+    it, so a swap that is not honoured here acks and logs while the wave never changes.
     The session clock is the deadline: a swap changes only what runs for the time
     that is left, and never restarts the run. Raises whatever a wave raised.
     """

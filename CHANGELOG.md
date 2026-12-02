@@ -1,5 +1,38 @@
 # Changelog
 
+## 3.0.6 — no history lessons in the skill
+
+A skill is instructions for the box as it is NOW. Narrating what an earlier version of the code
+did is not instructions -- it is changelog material sitting in the place a model reads to decide
+what to do. This project has already been bitten by exactly that once: v1 firmware notes bleeding
+into a v2 manual as if they were live.
+
+Stripped from every surface a model reads (SKILL.md, the references, and the script docstrings
+and comments):
+
+```
+"The ENGINE's axis used to be 0..2500 and ran 0 = buzziest, which silently
+ inverted every pattern"                        -> gone; the axis is the box's, stated once
+"This command has been through the wringer: it used to multiply by a
+ hardcoded 25, then hand the number to a driver that rescaled it..."   -> gone
+"This used to be a flat BleakScanner.discover(timeout=12)"  ->  "A blind discovery scan does
+                                                     not return early ..."
+"the old 3000-6000 swing was entirely above this box's ceiling"        -> gone
+"Older versions had no pidfile"                  ->  "A holder that wrote no pidfile still ..."
+```
+
+**What was kept, deliberately:** the PRESENT-TENSE reason a line is shaped the way it is,
+because that is what stops the next person breaking it -- "a raise here would kill the control
+task mid-run", "a bad name would otherwise exit 0 for a run that never happened", "a blind scan
+waits out the whole clock". A warning about what will bite you is not a history lesson. Nor is
+provenance on a measured value ("settled by the wearer at flat power, 2026-12-01") -- that is
+how you know when to re-verify it.
+
+The story still exists, in the two places it belongs: this file, and `git log`.
+
+Every turn: 3,365 -> 3,325 tok. protocol.md 9,258 -> 8,706. 10/10 suites, and the 65 pattern MA
+streams are unchanged (prose only).
+
 ## 3.0.5 — the front door gets a guard, and its help stops depending on line numbers
 
 `scripts/k250` prints its own header comment as `--help` -- by LINE RANGE (`sed -n '2,26p'`).

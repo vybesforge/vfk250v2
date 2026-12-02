@@ -94,8 +94,8 @@ def holder() -> tuple[int, float] | None:
 def stray_holders() -> list[int]:
     """Live hr_link processes other than us that wrote NO pidfile.
 
-    Older versions had no pidfile, and a holder from one of those still grabs discovery on its
-    next retry — so the pidfile alone is not enough to say the adapter is free. Matches only
+    A holder that wrote no pidfile still grabs discovery on its next retry, so the pidfile
+    alone is not enough to say the adapter is free. Matches only
     processes whose command line STARTS with a python (so the shell wrapper around this very
     invocation, whose command line contains the script name, is not mistaken for a holder).
     """

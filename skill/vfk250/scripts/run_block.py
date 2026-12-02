@@ -98,10 +98,9 @@ def main(argv=None):
             errs.append('dual mode needs --level2, --pattern2 and --cap2 together')
         elif not (0 <= a.level2 <= a.cap2 <= 100):
             errs.append('require 0 <= level2 <= cap2 <= 100')
-    # Fail fast on a pattern the driver will refuse. `--pattern` used to be left to
-    # "the driver validates", but the launcher detached the child, printed LAUNCHED and
-    # exited 0 for a run that never happened -- a failed attempt reported as a success,
-    # which the V2 contract forbids. Same table the driver uses.
+    # Fail fast on a pattern the driver will refuse: this launcher detaches the child and
+    # prints LAUNCHED, so a bad name would otherwise exit 0 for a run that never happened --
+    # a failed attempt reported as a success, which the V2 contract forbids.
     # The name table lives in k250_codec (stdlib-only), so this pre-check works
     # even where the launcher's python has no bleak — k250_play asserts its live
     # PATTERNS table matches the codec set at driver import (drift fails there).

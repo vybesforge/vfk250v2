@@ -81,7 +81,7 @@ class Player:
         self.pattern_next: str | None = None
         # Seconds before an unchanged power value is re-sent anyway as a safety
         # net. Keeps the box's LCD quiet without ever leaving it silently stale.
-        # 0 = write power on every tick (the old behaviour).
+        # 0 = write power on every tick.
         self.pw_refresh = float(os.environ.get("K250_PW_REFRESH", "2.0"))
 
     def cap_for(self, ch: int, kind: str, fallback):
@@ -196,7 +196,7 @@ class Player:
         # A keepalive still goes out every `pw_refresh` seconds, because PW is
         # never read back: if something we don't know about ever zeroes it, the
         # pattern self-heals within the keepalive rather than running silent.
-        # K250_PW_REFRESH=0 restores the old write-every-tick behaviour.
+        # K250_PW_REFRESH=0 writes on every tick instead.
         v = pct(p)
         now = time.time()
         last = self._pw_sent.get(ch)
@@ -355,9 +355,7 @@ class Player:
 
         ONE AXIS, and it is the box's own: 0 is the SLOWEST end, 100 is the FASTEST.
         The number goes out as-is -- no scaling, no apex of our own, and no inverted twin
-        of this axis anywhere in this file. Settled on the box 2026-12-01 by the wearer at
-        flat power, after this project had spent a session carrying a 0..2500 "engine"
-        axis that ran 0 = buzziest and silently inverted every pattern.
+        of this axis anywhere in this file.
 
         Anything above the top is clamped by ma_cap(), so an over-range value is simply
         the top of the axis. The box holds MA and PW independently -- writing MA does not
@@ -391,8 +389,7 @@ class Player:
 #   MA  the box's own axis, 0..100, measured by echo (MA 150 and MA 2500 both come back
 #       100) and settled by feel 2026-12-01: 0 SLOW, 100 FAST. This IS the axis the engine
 #       speaks -- patterns author 0..100 in the box's own direction, so nothing is scaled
-#       and nothing is inverted anywhere. (It used to be a separate 0..2500 axis running
-#       0 = buzziest, which silently ran every pattern's gesture backwards.)
+#       and nothing is inverted anywhere.
 #   PW  the box takes the PERCENT itself -- verified on the box's own LCD: writing 30
 #       shows 30 %.
 #   PA  the box refuses every pattern write over BLE; it is set by hand on the box.
@@ -788,14 +785,13 @@ async def p_edging_pulse(pl: Player, base: float, peak: float, secs: float):
 
 async def p_edging_wave(pl: Player, base: float, peak: float, secs: float):
     """Edging waves: high wave stim, the swell that keeps you right at the line.
-    (MA sits at the slow end for the whole run -- the old 3000-6000 swing
-    was entirely above this box's ceiling, so it always did.)"""
+    MA sits at the slow end for the whole run."""
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         if pl.expired():
             return
         ph = (time.time() - t0) / 6.0 * 2 * math.pi
-        await pl.ma(0)      # always pinned here: the old 3000-6000 swing was entirely above the axis
+        await pl.ma(0)      # pinned at the slow end for the whole run
         await pl.w(base + (peak - base) * (0.5 - 0.5 * math.cos(ph)))
         await asyncio.sleep(0.08)
 

@@ -212,9 +212,7 @@ def main(argv=None) -> int:
                       f"(0 slow, 100 fast)", file=sys.stderr)
                 return 2
             # Sent AS the box's MA. There is one axis and this is it -- no conversion
-            # here, and none in the driver either. (This command has been through the
-            # wringer: it used to multiply by a hardcoded 25, then hand the number to a
-            # driver that rescaled it onto a second axis of its own, then invert that.)
+            # here, and none in the driver either.
 
     if cmd == "pattern":
         if a.list:

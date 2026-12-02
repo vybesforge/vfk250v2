@@ -148,9 +148,9 @@ class K250:
     async def read_pw(self, timeout: float = 1.5):
         """ASK the box what the SELECTED channel's power is. float, or None on silence.
 
-        `PW` is not in a read-all, which is why a write echo used to be the only witness
-        for a stop. It IS readable on request: an empty payload is exactly what a read-all
-        already sends, and the box answers with the LIVE level of the channel selected by
+        `PW` is absent from a read-all, so a bulk state dump cannot report it -- but it IS
+        readable on request: an empty payload is exactly what a read-all already sends, and
+        the box answers with the LIVE level of the channel selected by
         `AC`. Verified on the box 2026-12-01 -- a level set by hand, which no software had
         written, came back as `{"PW": 18}`.
 
@@ -188,11 +188,10 @@ def _matches(dev, adv=None):
 async def find(timeout=12.0, address=None):
     """Return the box the MOMENT it answers; blind scan only as a fallback.
 
-    This used to be a flat `BleakScanner.discover(timeout=12)`, and a discovery
-    scan does not return early — it waits out the whole clock even when the box
-    is sitting right there advertising. That was the twelve seconds of silence
-    before every pattern started, in every tool, because they all call this.
-    A filter scan returns as soon as the advertisement matches (typically 1-2 s).
+    A blind discovery scan does not return early — it waits out the whole clock even when
+    the box is sitting right there advertising, which is twelve seconds of silence before
+    every pattern starts, in every tool, because they all call this. A filter scan returns
+    as soon as the advertisement matches (typically 1-2 s).
 
     The slow path is kept only for the case the filter can miss — a BlueZ scan
     race or an odd adapter — and it is NOT run after a clean timeout, or a box

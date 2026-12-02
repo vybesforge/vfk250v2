@@ -74,22 +74,16 @@ why the field exists.)
 
 ## The MA axis — one axis, the box's: `0` SLOW, `100` FAST
 
-Settled on the box 2026-12-01 (fw `2.00.09`), by the wearer at flat power: MA 0 is the slow
-end, MA 100 is the fast one. The same session had walked the axis by echo (25 / 50 / 75 / 100)
-and he named the feel at each step.
+MA 0 is the slow end, MA 100 is the fast one — settled by the wearer at flat power
+(2026-12-01, fw `2.00.09`).
 
-**There is no second axis and no conversion.** `PW` and `MA` are both the box's own `0..100`,
-and both are sent as the number written. For a while this project carried a `0..2500`
-"engine" axis that ran *0 = buzziest* — the opposite end from the box — so `ma()` had to
-invert every value on the way out to keep the patterns' gestures honest. That axis is gone:
-patterns now author `0..100` in the box's own direction, which deleted the scaling, the
-`--frequency` apex and the inversion together.
+**There is one axis and it is the box's.** `PW` and `MA` are both the box's own `0..100`,
+both sent as the number written: no scaling, no apex of our own, no inversion. Patterns
+author in the box's own direction.
 
-What that costs: nothing is left to get wrong silently, but a false step in the *other*
-direction is now impossible to catch in software — nothing rescales, so a pattern that asks
-for `2500` just clamps to the top and sits there. `tests/test_speed_axis.py` therefore asserts
-that no numeric literal in any MA call is over the axis, which is exactly how the old axis
-would try to come back.
+The one way to get it wrong: nothing rescales, so a pattern that asks for `2500` just clamps
+to the top and sits there — silently. `tests/test_speed_axis.py` therefore asserts that no
+numeric literal in any MA call is over the axis.
 
 `k250_control.py speed N` sends the same number, and the ack echoes it back
 (`SPEED -> 50 locked`).
