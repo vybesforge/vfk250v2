@@ -23,9 +23,9 @@ import math
 import random
 import time
 
-from k250_codec import READ_ALL, PATTERN_NAMES
+from k250_codec import PATTERN_NAMES
 
-from k250_ble import K250, find
+from k250_ble import K250
 import k250_control as control
 
 T0 = time.time()
@@ -33,11 +33,6 @@ T0 = time.time()
 
 def log(*a):
     print(f"[{time.time()-T0:6.1f}]", *a, flush=True)
-
-
-def pct(p: float) -> str:
-    """A percent, in the units the box wants. the box takes the percent itself."""
-    return str(int(round(p)))
 
 
 class Player:
@@ -58,7 +53,6 @@ class Player:
         self.channels = [0]           # live channels (the driver sets these)
         self.deadline = None          # absolute time the run must end by
         self.max_rate = 0.0           # max POWER change, percent per second (0 = unlimited)
-        self.channel_window = 0.4     # seconds to hold one channel before rotating
         self._ch_last = {}            # per-channel slew state
         self._pw_sent = {}            # per-channel (value, timestamp) of the last PW write
         self._ma_sent: dict[int, tuple[str, float]] = {}   # same, for MA
@@ -89,6 +83,7 @@ class Player:
         # BLE and they are set by hand. These are ours, sent as PW, and they are
         # swappable without touching the link.
         self.pattern_next: str | None = None
+        self.pattern_next_chans: list[int] | None = None   # None = every driven channel
         # Seconds before an unchanged power value is re-sent anyway as a safety
         # net. Keeps the box's LCD quiet without ever leaving it silently stale.
         # 0 = write power on every tick.
@@ -196,7 +191,6 @@ class Player:
 
     async def hold(self, secs: float, p: float, tick: float = 0.1):
         end = time.time() + secs
-        t = time.time()
         while time.time() < end:
             if self.stop or self.expired():
                 return
@@ -317,12 +311,12 @@ class Player:
                 control.ack(msg, "level-refused",
                             {"channel": ch + 1, "why": "channel not driven here"})
                 log(f"LEVEL REFUSED: ch{ch + 1} is not driven by this run")
-            elif ch in self.zero_hold and msg.get("source") == "hr":
-                # A heart-rate game must never re-energise a channel somebody zeroed.
-                # Only a person's `level` (source "user") or a `pattern` lifts it.
-                control.ack(msg, "level-held", {"channel": ch + 1})
-                log(f"LEVEL from HR ignored: ch{ch + 1} is zero-held")
+            elif self.stop:
+                # KILL / STOP IS FINAL. Nothing raises power on a run that is ending.
+                control.ack(msg, "level-refused", {"channel": ch + 1, "why": "stopping"})
+                log("LEVEL REFUSED: the run is stopping")
             else:
+                # Any level lifts a zero — a person's or an HR game's (source "hr").
                 self.zero_hold.discard(ch)
                 self.level_now[ch] = max(0.0, float(msg["level"]))
                 self._pw_sent = {}      # force the new level out at once
@@ -340,22 +334,33 @@ class Player:
         elif cmd == "pattern" and msg.get("name"):
             name = str(msg["name"])
             held = control.hr_lock_holder()
-            if name not in PATTERN_NAMES:
+            targets = list(self.channels)
+            if msg.get("channel") is not None:
+                targets = [int(msg["channel"])]
+            if any(c not in self.channels for c in targets):
+                control.ack(msg, "pattern-refused",
+                            {"pattern": name, "why": "channel not driven here"})
+                log(f"PATTERN REFUSED: ch{targets[0] + 1} is not driven by this run")
+            elif name not in PATTERN_NAMES:
                 # Say so rather than pretending to have switched him.
                 control.ack(msg, "pattern-refused", {"pattern": name})
                 log(f"PATTERN REFUSED: '{name}' is not one of {PATTERN_NAMES}")
-            elif held and name != control.HR_CARRIER:
+            elif held and name not in control.HR_CARRIERS:
                 control.ack(msg, "pattern-refused",
                             {"pattern": name, "why": "hr-game",
                              "who": held.get("who")})
                 log(f"PATTERN REFUSED: a heart-rate game ({held.get('who')}) is running "
                     f"and owns the power. Stop it first, or use pattern "
-                    f"{control.HR_CARRIER}.")
+                    f"{' / '.join(control.HR_CARRIERS)}.")
             else:
-                self.zero_hold.clear()
+                # Every driven channel by default (ch2 too, in a dual run), or the one
+                # named. A swap lifts the zero hold on the channels it changes.
+                self.zero_hold.difference_update(targets)
                 self.pattern_next = name
-                control.ack(msg, "pattern", {"pattern": name})
-                log(f"PATTERN -> {name}")
+                self.pattern_next_chans = targets
+                control.ack(msg, "pattern", {"pattern": name,
+                                             "channels": [c + 1 for c in targets]})
+                log(f"PATTERN -> {name} on ch{', ch'.join(str(c + 1) for c in targets)}")
         elif cmd == "kill" and not self.stop:
             self.stop = True
             control.ack(msg, "stopping")
@@ -420,7 +425,6 @@ class Player:
 #   PW  the box takes the PERCENT itself -- verified on the box's own LCD: writing 30
 #       shows 30 %.
 #   PA  the box refuses every pattern write over BLE; it is set by hand on the box.
-PA_WRITABLE = False        # the box refuses PA writes over BLE
 
 
 def _major(fv) -> str:
@@ -1261,7 +1265,6 @@ async def p_ascend(pl: Player, base: float, peak: float, secs: float):
     """BOTH axes climbing together: MA slides 100 -> 0 (fast end to slow end) while
     power ramps base -> peak. Verdict source: crawl proved MA lifts the feel with
     power held flat; this adds the power rise on top of it."""
-    ma_top = pl.ma_top
     t0 = time.time()
     rise = secs * 0.75
     while time.time() - t0 < secs and not pl.stop:
@@ -1276,7 +1279,6 @@ async def p_ascend(pl: Player, base: float, peak: float, secs: float):
 async def p_swell(pl: Player, base: float, peak: float, secs: float):
     """ascend, but it comes back down: MA 100 -> 0 -> 100 (fast, slow, fast) and
     power base -> peak -> base. A full breath in and out."""
-    ma_top = pl.ma_top
     t0 = time.time()
     up = secs * 0.45
     down = secs * 0.45

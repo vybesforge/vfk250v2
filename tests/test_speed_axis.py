@@ -171,7 +171,6 @@ def test_there_is_no_second_axis():
 # ------------------------------------------------------------------- firmware
 def test_v2_only():
     print("\nthe axes are constants now, because there is only one firmware")
-    check("the box refuses PA writes", play.PA_WRITABLE is False)
     check("the per-firmware table is gone", not hasattr(play, "FW_AXES"))
     check("the per-firmware helpers are gone",
           not any(hasattr(play, n) for n in

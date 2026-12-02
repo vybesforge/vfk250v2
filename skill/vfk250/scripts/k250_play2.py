@@ -161,7 +161,7 @@ async def _zero_reported(k, chans, tries: int = 3) -> bool:
 
 
 async def _play_waves(pl, chans, names, bases, peaks) -> None:
-    """Run the wave(s) for the run's remaining time, swapping ch1's live.
+    """Run the wave(s) for the run's remaining time, swapping them live.
 
     A `pattern` command sets `pl.pattern_next`; THIS loop is the only thing that consumes
     it, so a swap that is not honoured here acks and logs while the wave never changes.
@@ -182,14 +182,22 @@ async def _play_waves(pl, chans, names, bases, peaks) -> None:
                and not pl.expired() and not pl.pattern_next):
             await asyncio.sleep(0.05)
         if pl.pattern_next and not pl.stop and not pl.expired():
-            names[0], pl.pattern_next = pl.pattern_next, None
+            # A swap reaches EVERY driven channel unless one was named. Each channel keeps
+            # its own base/peak/ceiling — only the wave changes.
+            want = getattr(pl, "pattern_next_chans", None)
+            for i, ch in enumerate(chans):
+                if want is None or ch in want:
+                    names[i] = pl.pattern_next
+            pl.pattern_next = None
+            pl.pattern_next_chans = None
             getattr(pl, "publish_state", lambda: None)()
             for t in tasks:
                 t.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             left = max(0.0, pl.deadline - time.time())
-            log(f"PLAY {names[0]} base={bases[0]}% peak={peaks[0]}% "
-                f"secs={left:.0f}  (swapped live)")
+            for i, ch in enumerate(chans):
+                log(f"PLAY {names[i]} base={bases[i]}% peak={peaks[i]}% "
+                    f"secs={left:.0f} (ch{ch + 1}, swapped live)")
             continue
         # a wave finished on its own (or raised): cancel the rest and surface a
         # REAL error; otherwise the run simply ended its full length
@@ -252,7 +260,7 @@ async def main() -> int:
             errs.append(f"a heart-rate game ({held.get('who')}) owns the power right now; "
                         f"start with --pattern {control.HR_CARRIER}"
                         + (f" --pattern2 {control.HR_CARRIER}" if dual else "")
-                        + ", or stop the game first")
+                        + " (or tide), or stop the game first")
     if errs:
         print("REFUSED: " + "; ".join(errs), file=sys.stderr, flush=True)
         return 2

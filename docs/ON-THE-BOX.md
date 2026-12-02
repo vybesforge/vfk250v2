@@ -7,8 +7,8 @@ touches the driver path needs this list before it goes to the repo.
 Every step states what you should SEE. If you cannot point at the line, the step did not
 pass — "it felt fine" is not a result.
 
-**Before anything:** pads on **ch1**, loop complete and seated. Box powered on, LCD on
-**Options → Remote App Control** (the only state it advertises in). Decide the ceiling
+**Before anything:** pads on **ch1**, loop complete and seated. Box on, LCD on
+**Options → Remote App Control**, box Pattern = Stroke and Ramp Time = 0 set by hand. Decide the ceiling
 NOW, from the wearer, for this session. The stop word (default `red`) is absolute.
 
 Set a low ceiling for all of this — every step below is a plumbing check, not a scene.
@@ -36,11 +36,7 @@ Then read the log it prints, WHOLE (it is compact):
 python3 scripts/k250_control.py speed 50     # box MA, 0..100
 ```
 
-- The box must sit at **MA 50** — check its own echo in the log (`STATE: {"MA": 50}`).
-- The ack and the log carry both numbers: `SPEED -> 1250 locked (box MA 50)`.
-- `speed 50` must NOT land on box MA 62. That was the bug: the CLI converted with a
-  hardcoded factor while the launcher chose a different axis top.
-- `speed 101` must be REFUSED before anything is sent.
+The box must echo `STATE: {"MA": 50}`; `speed 101` must be REFUSED before anything is sent.
 
 ## 3. The zero channel — the safety path
 
@@ -55,22 +51,14 @@ stay at 0 until `level` or `pattern`. There is no `resume`. If `zero` returns ex
 (`NO DRIVER ANSWERED`), nothing was sent and the box is unchanged — say so, never report
 it as a stop.
 
-## 4. A pattern that MOVES the character — and which end is the buzz
+## 4. A pattern that moves the character
 
 ```bash
 python3 scripts/run_block.py --cap 15 --level 12 --secs 60 --pattern speed_sweep
 ```
 
-Flat power, MA sweeping the axis, so the wearer feels the whole character range without power
-changing under him. Two things to confirm, and the second is the one that matters:
-
-1. the patterns still write MA through the mapping at all;
-2. **the buzz is at the START of the sweep, not the end.** `speed_sweep`'s docstring ramps
-   from the buzziest end, and the box's `0` is its SLOW end — so if he reports the sweep
-   *thickening* into a thump instead of opening up into a buzz, the inversion in `ma()` has
-   been lost and every pattern in the repo is running backwards.
-
-If that happens, stop and fix `ma()` before publishing: the failure is silent everywhere else.
+Flat power, MA sweeping. The wearer should feel the sweep OPEN into a buzz at the start; if it thickens
+into a thump instead, the MA axis is inverted somewhere. Stop and fix before publishing.
 
 ## 5. The heart-rate path end to end
 
@@ -102,22 +90,8 @@ its last power with no dead-man switch.
 ## Then
 
 ```bash
-python3 tests/test_ble_resync.py && python3 tests/test_control_pause.py && \
-python3 tests/test_hr_intact.py && python3 tests/test_hr_link.py && \
-python3 tests/test_hr_modes.py && python3 tests/test_pattern_axis.py && \
-python3 tests/test_speed_axis.py && python3 tests/test_stop_confirm.py
+for t in tests/test_*.py; do python3 $t || break; done
+K250_TOUR_TEST=1 python3 tests/test_hr_games_tour.py     # slow (~1 min); run when HR or control changed
 ```
 
-All eight green, and every step above seen with your own eyes, and only then a push.
-
-One more suite is opt-in because it is slow (~1 minute — every HR game calibrates for
-6 s off the trace), and it is worth running whenever the HR path or the driver's control
-channel has changed:
-
-```bash
-K250_TOUR_TEST=1 python3 tests/test_hr_games_tour.py
-```
-
-It drives each of the seven games through the shipped command line against a stub driver
-and judges the messages per game. `K250_TOUR_MODES=gate,mixed` runs a subset;
-`K250_TOUR_FULL=1` also runs the shipped `tour` end to end.
+All green, every step above seen with your own eyes, and only then a push.

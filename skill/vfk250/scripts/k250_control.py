@@ -42,7 +42,8 @@ THE QUEUE
 ---------
 Messages are append-only files (`control/NNNNNNNNN.json`); the driver reads every one in
 seq order, `kill` first. Nothing a later message says can overwrite an earlier `zero`.
-`level` from an HR game (`source: "hr"`) never lifts a zero; a person's `level` does.
+Any `level` (a person's or an HR game's) lifts a `zero`. Nothing lifts a `kill`: the
+run ends, and a level queued in the same batch is dropped.
 """
 from __future__ import annotations
 
@@ -119,8 +120,8 @@ def send(cmd: str, level: float | None = None, channel: int | None = None,
     """Post one command to the running driver. Returns the message actually written.
 
     `source` is "user" (a person / the AI at the CLI) or "hr" (an HR game or the
-    HR driver mode). A user `level` lifts a zero; an HR `level` never does — a
-    heart-rate game must not re-energise a channel somebody zeroed.
+    HR driver mode). Recorded in the message and the log; both kinds of `level` lift a
+    `zero`. Only `kill`/stop is final.
 
     The seq is claimed with a hard link (atomic, fails if taken), so two senders
     at the same instant get two different seqs instead of one overwriting the other."""
@@ -306,7 +307,10 @@ async def ack_wait(seq: int, timeout: float = 3.0) -> dict | None:
 # While the lock is live, the driver refuses any non-flat `pattern` swap and
 # run_block refuses to start with one. hr_modes refuses a non-flat driver.
 
-HR_CARRIER = "flat"
+HR_CARRIER = "flat"                 # the default carrier: one level, nothing moving
+# Patterns an HR game may ride on. `tide` writes power only (no MA), so it never fights the
+# game's speed; it is allowed for scenes that want a slow swell under the game.
+HR_CARRIERS = ("flat", "tide")
 
 
 def _pid_alive(pid) -> bool:
@@ -355,13 +359,13 @@ def read_driver_state() -> dict | None:
 
 def carrier_problem(patterns) -> str | None:
     """None if every pattern is the HR carrier, else a plain-words reason."""
-    bad = [p for p in patterns if p and p != HR_CARRIER]
+    bad = [p for p in patterns if p and p not in HR_CARRIERS]
     if not bad:
         return None
     return (f"the block is running pattern '{bad[0]}'. A heart-rate game drives "
             f"power and speed itself and cannot share the channel with a pattern. "
-            f"Switch with `k250 pattern {HR_CARRIER}` (or restart the block with "
-            f"--pattern {HR_CARRIER}), then start the game.")
+            f"Switch with `k250 pattern {HR_CARRIER}` (or tide), or restart the block "
+            f"with --pattern {HR_CARRIER}, then start the game.")
 
 
 def hr_lock_holder() -> dict | None:
@@ -413,7 +417,8 @@ def main(argv=None) -> int:
                     help="level: percent. speed: the box's MA, 0..100. "
                          "pattern: the wave name.")
     ap.add_argument("--channel", type=int, default=None, choices=[1, 2, 3, 4],
-                    help="for `level` (default 1) or `zero` (default: every live channel)")
+                    help="for `level` (default 1); for `zero` / `pattern` (default: every "
+                         "live channel)")
     ap.add_argument("--auto", action="store_true",
                     help="for `speed`: release the lock, hand character back to the pattern")
     ap.add_argument("--list", action="store_true",
@@ -487,7 +492,7 @@ def main(argv=None) -> int:
 
     if cmd == "level":
         channel = (a.channel or 1) - 1
-    elif cmd == "zero" and a.channel is not None:
+    elif cmd in ("zero", "pattern") and a.channel is not None:
         channel = a.channel - 1
     else:
         channel = None

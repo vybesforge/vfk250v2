@@ -3,7 +3,7 @@
 
   1. CONTROL QUEUE   a zero/kill can never be overwritten by a later message.
                      Every message gets its own seq file; none is lost; kill goes first;
-                     an HR `level` cannot lift a zero.
+                     an HR `level` may lift a zero; nothing lifts a kill.
   2. ONE CEILING     no PW write ever exceeds the channel's ceiling — after level
                      scaling, slew, level 100, fractional ceilings, a hold being lifted.
   3. HR vs PATTERN   a heart-rate game and a pattern do not share a block: refused with
@@ -125,7 +125,7 @@ def test_queue_unique_seqs_under_contention():
 
 
 async def test_zero_then_hr_level_in_one_poll():
-    print("\nqueue: zero followed at once by an HR level — the zero wins")
+    print("\nqueue: zero then an HR level in one poll — both land, in order")
     reset_runtime()
     pl, box = new_single(40.0)
     pl.level_now[0] = 10.0
@@ -133,27 +133,49 @@ async def test_zero_then_hr_level_in_one_poll():
     await asyncio.sleep(0.2)
     z = control.send("zero")
     lv = control.send("level", level=35, channel=0, source="hr")   # same poll window
-    sp = control.send("speed", ma=50, source="hr")
     za = await control.ack_wait(z["seq"], 3.0)
     la = await control.ack_wait(lv["seq"], 3.0)
-    sa = await control.ack_wait(sp["seq"], 3.0)
     check("zero acked as zeroed", (za or {}).get("state") == "zeroed", str(za))
-    check("the HR level is acked level-held, not applied",
-          (la or {}).get("state") == "level-held", str(la))
-    check("speed in the same burst still lands", (sa or {}).get("state") == "speed", str(sa))
-    check("ch1 is still zero-held", 0 in pl.zero_hold)
-    check("level_now was NOT moved by the HR level", pl.level_now[0] == 10.0, str(pl.level_now))
+    check("then the HR level applied (HR may raise from a zero)",
+          (la or {}).get("state") == "level" and 0 not in pl.zero_hold, str(la))
+    check("acks are in send order", za and la and za["ts"] <= la["ts"])
+    # the reverse order: level then zero -> the zero is the last word
+    a = control.send("level", level=30, channel=0, source="hr")
+    b = control.send("zero")
+    await control.ack_wait(a["seq"], 3.0)
+    bb = await control.ack_wait(b["seq"], 3.0)
+    check("level then zero -> held at zero", (bb or {}).get("state") == "zeroed" and 0 in pl.zero_hold)
     box.sent.clear()
     for _ in range(5):
         await pl.w(30)
     check("pattern ticks stay at 0", {v for _, v in box.pw_by_channel()} == {0},
           str(box.pw_by_channel()))
-    # a PERSON's level lifts it, in order
     ul = control.send("level", level=22, channel=0)               # source=user
     ua = await control.ack_wait(ul["seq"], 3.0)
-    check("a user level lifts the hold", (ua or {}).get("state") == "level" and 0 not in pl.zero_hold,
+    check("a user level lifts the hold too", (ua or {}).get("state") == "level" and 0 not in pl.zero_hold,
           str(ua))
     await drain(pl, task, 0.1)
+
+
+async def test_nothing_lifts_a_kill():
+    print("\nkill/stop is final: no level (HR or person) re-energises a stopping run")
+    reset_runtime()
+    pl, box = new_single(40.0)
+    task = asyncio.create_task(pl.watch_control())
+    await asyncio.sleep(0.2)
+    k = control.send("kill")
+    h = control.send("level", level=30, channel=0, source="hr")
+    await control.ack_wait(k["seq"], 3.0)
+    ha = await control.ack_wait(h["seq"], 3.0)
+    check("an HR level queued behind a kill is superseded",
+          (ha or {}).get("state") == "superseded-by-kill", str(ha))
+    await pl._apply_control({"seq": 999, "cmd": "level", "level": 30, "channel": 0,
+                             "source": "hr"}, "level")
+    check("a level reaching a stopped run is refused, nothing set", 0 not in pl.level_now)
+    box.sent.clear()
+    await pl.w(30)
+    check("a stopped run writes no power", not [v for _, v in box.pw_by_channel() if v > 0])
+    await drain(pl, task, 0.05)
 
 
 async def test_kill_goes_first_and_supersedes():
@@ -208,6 +230,53 @@ async def test_backlog_is_not_obeyed_by_a_new_driver():
     await drain(pl, task, 0.05)
     check("fresh driver ignores the old kill and zero", stop is False and not hold,
           f"{stop} {hold}")
+
+
+async def test_pattern_swap_both_channels():
+    print("\npattern: a swap reaches BOTH channels in a dual run (or the one named)")
+    reset_runtime()
+    pl, box = new_dual(30.0, 30.0)
+    pl.deadline = time.time() + 30
+    pl.zero_hold.update({0, 1})
+    task = asyncio.create_task(pl.watch_control())
+    await asyncio.sleep(0.2)
+    m = control.send("pattern", name="tease")
+    a = await control.ack_wait(m["seq"], 3.0)
+    check("acked on ch1 and ch2", (a or {}).get("channels") == [1, 2], str(a))
+    check("lifts the hold on both", not pl.zero_hold)
+    names = ["flat", "tide"]
+    # drive _play_waves' swap step with the real code, stubbing the waves
+    seen = []
+
+    async def wave(view, base, peak, secs):
+        seen.append((view._ch, None))
+        await asyncio.sleep(10)
+    real = dict(play2.PATTERNS)
+    for n in ("flat", "tide", "tease", "swell"):
+        play2.PATTERNS[n] = wave
+    try:
+        pl.pattern_next, pl.pattern_next_chans = "tease", None
+        run = asyncio.create_task(play2._play_waves(pl, [0, 1], names, [5, 5], [5, 5]))
+        await asyncio.sleep(0.3)
+        check("both channels now play tease", names == ["tease", "tease"], str(names))
+        pl.pattern_next, pl.pattern_next_chans = "swell", [1]
+        await asyncio.sleep(0.3)
+        check("a named channel swaps only that one", names == ["tease", "swell"], str(names))
+        pl.stop = True
+        await asyncio.wait_for(run, 3)
+    finally:
+        play2.PATTERNS.clear()
+        play2.PATTERNS.update(real)
+    await drain(pl, task, 0.05)
+
+    pl, _ = new_single(30.0)
+    task = asyncio.create_task(pl.watch_control())
+    await asyncio.sleep(0.2)
+    m = control.send("pattern", name="tide", channel=1)
+    a = await control.ack_wait(m["seq"], 3.0)
+    check("a pattern for an undriven channel is refused",
+          (a or {}).get("state") == "pattern-refused", str(a))
+    await drain(pl, task, 0.05)
 
 
 # ---------------------------------------------------------------- 2. the ceiling
@@ -357,15 +426,18 @@ def test_hr_modes_refuse_a_pattern():
     print("\nHR: a game refuses to start on a non-flat block")
     reset_runtime()
     control.write_driver_state(["tide"], [0])
+    check("tide is an allowed HR carrier", control.carrier_problem(["tide"]) is None)
+    check("so is flat", control.carrier_problem(["flat", "flat"]) is None)
+    control.write_driver_state(["swell"], [0])
     before = control.latest_seq()
     hm.run_mode("mirror", 1.0, 30.0, calib=False)
     check("hr_modes.run_mode returns without posting anything", control.latest_seq() == before)
     check("and takes no HR lock", control.hr_lock_holder() is None)
     check("main() refuses with exit 3", hm.main(["mirror", "--cap", "30", "--secs", "1"]) == 3)
     check("main() sent nothing (no rest() into the pattern)", control.latest_seq() == before)
-    check("the reason names the fix", "flat" in (control.carrier_problem(["tide"]) or ""))
+    check("the reason names the fix", "flat" in (control.carrier_problem(["swell"]) or ""))
 
-    control.write_driver_state(["flat", "tide"], [0, 1])
+    control.write_driver_state(["flat", "swell"], [0, 1])
     check("a dual block with ANY non-flat channel is refused too",
           hm.main(["mirror", "--cap", "30", "--secs", "1"]) == 3)
 
@@ -414,14 +486,17 @@ async def test_pattern_swap_refused_during_game():
         pl, _ = new_single(40.0)
         task = asyncio.create_task(pl.watch_control())
         await asyncio.sleep(0.2)
-        m = control.send("pattern", name="tide")
+        m = control.send("pattern", name="swell")
         a = await control.ack_wait(m["seq"], 3.0)
-        check("pattern tide refused", (a or {}).get("state") == "pattern-refused"
+        check("pattern swell refused", (a or {}).get("state") == "pattern-refused"
               and a.get("why") == "hr-game", str(a))
         check("nothing queued for the swap loop", pl.pattern_next is None)
         m = control.send("pattern", name="flat")
         a = await control.ack_wait(m["seq"], 3.0)
         check("pattern flat is still allowed", (a or {}).get("state") == "pattern", str(a))
+        m = control.send("pattern", name="tide")
+        a = await control.ack_wait(m["seq"], 3.0)
+        check("pattern tide is allowed too", (a or {}).get("state") == "pattern", str(a))
         await drain(pl, task, 0.05)
     finally:
         other.kill()
@@ -444,11 +519,11 @@ def test_run_block_refuses_pattern_while_game():
     try:
         with open(control._lock_path(), "w") as f:
             json.dump({"pid": other.pid, "who": "hr_drive", "ts": time.time()}, f)
-        rc = run_block.main(["--cap", "50", "--level", "30", "--secs", "60", "--pattern", "tide"])
-        check("run_block --pattern tide -> exit 3", rc == 3, str(rc))
+        rc = run_block.main(["--cap", "50", "--level", "30", "--secs", "60", "--pattern", "swell"])
+        check("run_block --pattern swell -> exit 3", rc == 3, str(rc))
         rc = run_block.main(["--cap", "50", "--level", "30", "--secs", "60", "--pattern", "flat",
-                             "--cap2", "25", "--level2", "10", "--pattern2", "tide"])
-        check("a non-flat pattern2 is refused too", rc == 3, str(rc))
+                             "--cap2", "25", "--level2", "10", "--pattern2", "swell"])
+        check("a non-carrier pattern2 is refused too", rc == 3, str(rc))
     finally:
         other.kill()
         other.wait()
@@ -458,7 +533,7 @@ def test_hr_drive_driver_mode_refuses():
     print("\nHR: hr_drive driver mode follows the same rules")
     import hr_drive
     reset_runtime()
-    control.write_driver_state(["tide"], [0])
+    control.write_driver_state(["swell"], [0])
     before = control.latest_seq()
     check("driver mode on a pattern block -> exit 3",
           hr_drive.main(["--cap", "30", "--level", "10"]) == 3)
@@ -486,7 +561,9 @@ def test_driver_state_roundtrip():
 async def main():
     test_queue_unique_seqs_under_contention()
     await test_zero_then_hr_level_in_one_poll()
+    await test_nothing_lifts_a_kill()
     await test_kill_goes_first_and_supersedes()
+    await test_pattern_swap_both_channels()
     await test_per_seq_acks_and_prune()
     await test_backlog_is_not_obeyed_by_a_new_driver()
     await test_ceiling_never_exceeded_fuzz()

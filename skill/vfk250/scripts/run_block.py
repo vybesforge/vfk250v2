@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""vfk250 run_block — one bounded K250 pattern block, launched detached.
+''''exec "$(p=${VK250_PY:-$HOME/.vfk250/bin/python}; [ -x "$p" ] && echo "$p" || echo python3)" "$0" "$@" # '''
+__doc__ = """vfk250 run_block — one bounded K250 pattern block, launched detached.
 
 V2 contract:
   * The CEILING comes from the caller (--cap / --cap2): the wearer's word this
@@ -119,7 +120,7 @@ def main(argv=None):
     _bad = carrier_problem([a.pattern] + ([a.pattern2] if dual else [])) if _held else None
     if _bad:
         print(f"REFUSED: a heart-rate game ({_held.get('who')}) owns the power. "
-              f"Start with --pattern flat" + (" --pattern2 flat" if dual else "")
+              f"Start with --pattern flat (or tide)" + (" --pattern2 flat" if dual else "")
               + ", or stop the game first.", flush=True)
         return 3
 

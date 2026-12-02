@@ -89,6 +89,7 @@ class Loop:
         self.cap = cap
         self.level = level
         self.last_hr: int | None = None
+        self.recent: list[int] = []      # the last RECENT_N beats; rebuilt each run, never grows
         self.last_hr_at = 0.0
         self._hr_task = None          # strong ref to the reader task (see run())
 
@@ -100,8 +101,9 @@ class Loop:
         if not self.trace:
             return
         try:
-            from hr_feed import write_hr
-            write_hr(self.trace, hr)
+            from hr_feed import RECENT_N, write_hr
+            self.recent = (self.recent + [hr])[-RECENT_N:]
+            write_hr(self.trace, hr, self.recent)
         except Exception as e:                 # never raise into the read loop
             self.log(f"HR write failed: {e}")
 
@@ -265,7 +267,13 @@ def main(argv=None) -> int:
 
     loop = Loop(trace, feed_only, cap or 100.0, level)
 
+    def stopped():
+        if trace:
+            from hr_feed import mark_stopped
+            mark_stopped(trace)           # the last beat must not read as current
+
     def shutdown(*_):
+        stopped()
         if owns == "new":
             k250_control.hr_lock_release()
         if feed_only:
@@ -285,6 +293,7 @@ def main(argv=None) -> int:
     except KeyboardInterrupt:
         shutdown()
     finally:
+        stopped()
         if owns == "new":
             k250_control.hr_lock_release()
     return 0
