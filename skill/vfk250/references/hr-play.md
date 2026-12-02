@@ -63,10 +63,11 @@ none. The hold leaves a `hr_link` holder owning the adapter (it is holding the S
 the box — the box's power is independent), so `link_status.py` reports BUSY until you
 `hr_link.py --release`. Not a safety problem, an ownership one.
 
-**A warm hold PAUSES the driver.** A paused driver holds 0 while still ACKING every level, so a
-scene can look perfectly healthy in the log and drive nothing. `hr_modes` sends `resume` before
-its first level; if you drive the driver by hand after a hold, send `k250_control.py resume`
-yourself.
+**A warm hold sets the POWER to 0 — it does NOT pause the driver.** The distinction matters: a
+paused driver holds the box at 0 while ACKing and ignoring every level the next scene sends, and
+a plain level cannot clear a pause. So the hold uses `level 0` (driver still running) rather than
+`zero` (which pauses). If you ever DO pause by hand with `k250_control.py zero`, only
+`k250_control.py resume` will bring it back — levels alone will not.
 
 ## Wire the strap — `hr_link.py` (step 2, then leave it running)
 
