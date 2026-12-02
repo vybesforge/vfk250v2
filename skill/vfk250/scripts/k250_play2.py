@@ -59,18 +59,19 @@ class DualPlayer(kp.Player):
     async def w_ch(self, ch: int, p: float):
         """Write power to ONE channel: clamp, slew, then select+PW under lock."""
         p = max(0.0, min(p, self.hardcap_for(ch)))
-        # PAUSED holds every channel at zero while the link and session stay up;
-        # see kp.Player.w(). Per-channel here because ch2 must never inherit ch1's
-        # numbers — a pause that only caught ch1 would leave ch2 running.
-        if self.paused:
-            p = 0.0
-        else:
-            p = self._scaled(p, ch)
-        p = self._slew_ch(ch, p)
-        if self.stop and p > 0:
-            return
-        v = pct(p)
+        # Hold check, scale, slew and the select+write all sit under the same
+        # lock as force_zero, so a zero cannot interleave with a pattern tick
+        # and land a stale non-zero (or a slew from the old level) on a channel.
         async with self._lock:
+            if ch in self.zero_hold:
+                p = 0.0
+            else:
+                p = self._scaled(p, ch)
+                p = max(0.0, min(p, self.hardcap_for(ch)))
+                p = self._slew_ch(ch, p)
+            if self.stop and p > 0:
+                return
+            v = pct(p)
             now = time.time()
             last = self._pw_sent.get(ch)
             if last is not None and last[0] == v and (now - last[1]) < self.pw_refresh:
@@ -110,6 +111,11 @@ class DualPlayer(kp.Player):
         working zero channel, so it fans out per channel instead, exactly like `ma_ch`."""
         for ch in (self.channels or [0]):
             await self.ma_ch(ch, value)
+
+    async def force_zero(self, chans: list[int] | None = None) -> list[int]:
+        """Same as Player.force_zero, but select+PW=0 runs under the write lock."""
+        async with self._lock:
+            return await super().force_zero(chans)
 
 
 class ChanView:
@@ -339,8 +345,8 @@ async def main() -> int:
             log("!! READ TIMEOUT, not a version problem — wake the box and retry.")
             return 1
         if _major(_fv) != "2":
-            log(f"!! REFUSING TO DRIVE: firmware {_fv} is not 2.x — 1.x is NOT supported,")
-            log(f"!! and the box ships with v1.08. Update it: {FW}")
+            log(f"!! REFUSING TO DRIVE: firmware {_fv} is not 2.x — this driver requires 2.x.")
+            log("!! Update it: https://www.kinkstore.com/estim/firmware/")
             return 1
 
         pl = DualPlayer(k, a.hardcap, a.hardcap2)
@@ -407,8 +413,8 @@ async def main() -> int:
             pl.level_ref[1] = float(a.peak2) if a.peak2 and a.peak2 > 0 else 100.0
             pl.level_now[1] = float(a.peak2 or 0.0)
 
-        # Same pause/zero channel as the single-channel driver: drop both channels
-        # to nothing mid-scene without tearing down the link.
+        # Same control channel as the library Player: mid-scene zero/level/kill
+        # without tearing down the link.
         ctl = asyncio.create_task(pl.watch_control())
 
         def sigint(*_):

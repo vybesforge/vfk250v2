@@ -6,9 +6,8 @@ Reads a standard BLE heart-rate strap (service `0x180D`, characteristic `0x2A37`
 Exactly one process may hold the watch link and exactly one may drive the box, so
 there are two roles and they never overlap:
 
-  hr_drive.py --trace FILE            FEED: append `{"hr":N}` samples to FILE so an
-                                      the engine's `mirror` pattern can ride
-                                      them. Writes nothing to the box.
+  hr_drive.py --trace FILE            FEED: keep the latest `{"hr":N,"t":...}` in FILE
+                                      (one sample, overwritten). Writes nothing to the box.
   hr_drive.py --trace F --feed-only   FEED ONLY: the same stream, but explicit — use it
                                       when a pattern is already driving the block.
   hr_drive.py --cap N [--level L]     DRIVER: creep the block's LIVE level up while the
@@ -98,13 +97,14 @@ class Loop:
         print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
 
     def write_trace(self, hr: int) -> None:
+        """Overwrite the live HR file with THIS beat only — no history."""
         if not self.trace:
             return
         try:
-            with open(self.trace, "a") as fh:
-                fh.write(json.dumps({"hr": int(hr), "t": round(time.time(), 3)}) + "\n")
+            from hr_feed import write_hr
+            write_hr(self.trace, hr)
         except Exception as e:                 # never raise into the read loop
-            self.log(f"trace write failed: {e}")
+            self.log(f"HR write failed: {e}")
 
     def send_level(self, value: float) -> None:
         """Post a live level to the running block. Clamped to this loop's own cap."""

@@ -7,8 +7,8 @@ the process that already holds the link.
 
 This writes that message. The driver watches the same file and acts on it:
 
-    zero     power to 0 on every live channel — LINK KEPT, session alive.
-    resume   undo `zero`; the pattern climbs back to its own level.
+    zero     write PW=0 on the live channel(s) — LINK KEPT, session alive.
+             Pattern ticks stay at 0 until an explicit `level` or `pattern`.
     kill     zero and end the run — the same job as k250_stop.py.
     status   read the driver's last ack without touching the box at all.
 
@@ -25,17 +25,18 @@ So: between beats, `zero`. To end, `kill` (or k250-stop).
 
 WHAT `zero` GUARANTEES
 ----------------------
-* PW=0 is written to every channel the box reports live, not just the selected
-  one — a zero that leaves a second channel energised is not a zero.
-* The link is NOT closed and the driver is NOT killed, so `resume` is instant.
-* While paused, the driver keeps writing zero on its normal tick, which doubles
-  as a keepalive: if anything ever zeroes power silently the state stays honest,
-  and the driver self-heals back to its level on resume.
+* PW=0 is written to every live channel (or `--channel N` for one), under the
+  driver's write lock. A zero that leaves a second live channel energised is
+  not a zero unless you named a single channel.
+* Slew state is reset to 0, so the next pattern tick cannot interpolate from
+  the old level and re-energise the box.
+* The link is NOT closed and the driver is NOT killed. Pattern ticks keep
+  writing zero (a keepalive at 0) until an explicit `level N` or `pattern NAME`
+  lifts the hold. There is no `resume`.
 
 WHAT IT DOES NOT DO
 -------------------
-It cannot raise power, and it never has. `zero` and `resume` only ever move the
-run between its own level and 0. The ceiling still lives in the driver.
+It cannot raise power, and it never has. The ceiling still lives in the driver.
 """
 from __future__ import annotations
 
@@ -148,14 +149,14 @@ async def ack_wait(seq: int, timeout: float = 3.0) -> dict | None:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
-        description="zero / resume / level / kill a RUNNING k250 driver without guessing")
-    ap.add_argument("cmd", choices=["zero", "resume", "level", "speed",
+        description="zero / level / kill a RUNNING k250 driver without guessing")
+    ap.add_argument("cmd", choices=["zero", "level", "speed",
                                     "pattern", "kill", "status"])
     ap.add_argument("n", nargs="?", default=None,
                     help="level: percent. speed: the box's MA, 0..100. "
                          "pattern: the wave name.")
-    ap.add_argument("--channel", type=int, default=1, choices=[1, 2, 3, 4],
-                    help="for `level`: which channel (default 1)")
+    ap.add_argument("--channel", type=int, default=None, choices=[1, 2, 3, 4],
+                    help="for `level` (default 1) or `zero` (default: every live channel)")
     ap.add_argument("--auto", action="store_true",
                     help="for `speed`: release the lock, hand character back to the pattern")
     ap.add_argument("--list", action="store_true",
@@ -227,7 +228,14 @@ def main(argv=None) -> int:
             print(f"'{a.n}' is not one of: {', '.join(PATTERN_NAMES)}", file=sys.stderr)
             return 2
 
-    msg = send(cmd, level=level, channel=a.channel - 1 if cmd == "level" else None,
+    if cmd == "level":
+        channel = (a.channel or 1) - 1
+    elif cmd == "zero" and a.channel is not None:
+        channel = a.channel - 1
+    else:
+        channel = None
+
+    msg = send(cmd, level=level, channel=channel,
                ma=ma, name=a.n if cmd == "pattern" else None)
     got = wait_ack(msg["seq"], a.timeout)
     if got is None:
@@ -242,7 +250,7 @@ def main(argv=None) -> int:
               f"(seq {got.get('seq')})", flush=True)
     # The driver is the authority on whether the box is at zero; it reports the
     # channels it zeroed in the ack, so we echo that rather than assuming.
-    return 0 if got.get("state") in ("paused", "running", "stopping", "level",
+    return 0 if got.get("state") in ("zeroed", "stopping", "level",
                                      "speed", "pattern") else 1
 
 

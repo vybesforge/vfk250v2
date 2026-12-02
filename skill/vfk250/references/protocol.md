@@ -87,15 +87,12 @@ After **any** connect/disconnect the adapter can wedge. The signature: bleak rai
 and `find()` then fails in ~2 s regardless of the timeout — so it reads as "the device is
 gone" when the adapter is the thing that is stuck.
 
-Fix, **before every block or HR attempt, not after it breaks**:
+`run_block.py` does this automatically on Linux after it confirms the link is IDLE, so a
+caller does not have to type the loop. Three times, not one — the controller can
+re-enumerate while it cycles (the Realtek 0bda:a760 on this box went
+hci4→hci8→hci10→hci0), which is why a single pass does not stick.
 
-```bash
-for i in 1 2 3; do bluetoothctl power off; sleep 2; bluetoothctl power on; sleep 2; done
-```
-
-Three times, not one — the controller can re-enumerate while it cycles (the Realtek 0bda:a760 on
-this box went hci4→hci8→hci10→hci0), which is why a single pass does not stick. It drops the box
-link, so redo the block afterwards — and note the
-wedge *returns* after the strap drops mid-scene, so a second HR attempt needs the cycle
-again. A strap that is plainly visible in discovery but will not connect is this, almost
-always.
+The cycle DROPS every BLE link, so it must never run mid-scene (`K250_SKIP_ADAPTER_CYCLE=1`
+skips it). The wedge can *return* after the strap drops; a second HR attempt then needs a
+fresh `run_block` (which will cycle first), not a mid-scene power cycle. A strap that is
+plainly visible in discovery but will not connect is this, almost always.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The CLI surface: one dispatcher, five aliases, and the verbs they must agree on.
+"""The CLI surface: one dispatcher, four aliases, and the verbs they must agree on.
 
 `scripts/k250` is a bash front door in front of `k250_control.py`, and there are two ways
 for that to rot silently:
@@ -27,7 +27,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(ROOT, "skill", "vfk250", "scripts")
 DISPATCH = os.path.join(SCRIPTS, "k250")
-ALIASES = {"k250-zero": "zero", "k250-resume": "resume", "k250-level": "level",
+ALIASES = {"k250-zero": "zero", "k250-level": "level",
            "k250-speed": "speed", "k250-pattern": "pattern"}
 
 SCRATCH = tempfile.mkdtemp(prefix="k250-cli-test-")
@@ -99,6 +99,9 @@ def main():
     rc, out = run(DISPATCH, "pause")
     check("`k250 pause` exits 2", rc == 2, f"rc={rc}")
     check("it says so rather than doing something", "not a command" in out, out[:120])
+    rc, out = run(DISPATCH, "resume")
+    check("`k250 resume` is gone and exits 2", rc == 2, f"rc={rc}")
+    check("resume is named as not a command", "not a command" in out, out[:120])
     rc, out = run(DISPATCH, "definitely-not-a-verb")
     check("`k250 <nonsense>` exits 2", rc == 2, f"rc={rc}")
 

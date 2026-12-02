@@ -59,10 +59,11 @@ class Player:
         self.channel_caps = {}        # {"1": {"power":50,"frequency":100}, ...}
         self._ch_last = {}            # per-channel slew state
         self._pw_sent = {}            # per-channel (value, timestamp) of the last PW write
-        # PAUSED: power held at 0 on every live channel while the link and the
-        # session stay up. Set by `k250_control.py zero`, cleared by `resume`.
-        # NOT the same as `stop` — a stop ends the run; this is the beat between.
-        self.paused = False
+        # ZERO HOLD: `k250_control.py zero` writes PW=0 and keeps the link.
+        # Pattern ticks cannot re-energise a held channel. Cleared only by an
+        # explicit `level` or `pattern` command — there is no resume.
+        # NOT the same as `stop`: a stop ends the run.
+        self.zero_hold: set[int] = set()
         # Live level control: `level N` moves the whole pattern SHAPE so its
         # designed peak lands on N — it does not flatten the wave, because the
         # wave is the scene and the level is only where it sits. Keyed by channel
@@ -159,27 +160,23 @@ class Player:
         therefore drives all plugged channels without knowing about them."""
         p = max(0.0, min(p, self.hardcap))
 
-        # A PAUSED run stays at zero on every live channel. This is the whole
-        # mechanism: every pattern in the file routes its power through w(), so
-        # clamping here holds him at nothing without any pattern knowing about
-        # pause, and without the driver ever letting go of the link. Zero writes
-        # still go through, so the tick doubles as a keepalive at zero.
-        if self.paused:
+        # A held-zero channel stays at 0 on every pattern tick. Every pattern
+        # routes power through w(), so this holds the box at nothing without
+        # the pattern knowing, and without dropping the link. Zero writes still
+        # go through, so the tick doubles as a keepalive at zero.
+        # MULTI-CHANNEL PULLED (2026-09-18): the engine's w() drives ch1 ONLY.
+        ch = 0
+        if ch in self.zero_hold:
             p = 0.0
         else:
-            p = self._scaled(p, 0)
+            p = self._scaled(p, ch)
+            p = max(0.0, min(p, self.cap_for(ch, "power", self.hardcap)))
+            p = self._slew_ch(ch, p)
 
-        # Pick the channel we're writing to.
-        # MULTI-CHANNEL PULLED (2026-09-18): the engine drives ch1 ONLY. The
-        # rotation branch that walked channels 2-4 is gone entirely — nothing may
-        # select-and-write a second channel, whatever CA reports.
-        ch = 0
         await self.select(ch)
-
-        # Clamp and rate-limit for THIS channel. Different channels can sit on
-        # very different skin, so a single global ceiling is the wrong shape.
-        p = max(0.0, min(p, self.cap_for(ch, "power", self.hardcap)))
-        p = self._slew_ch(ch, p)
+        # A zero may have landed during select — do not send a stale non-zero.
+        if ch in self.zero_hold:
+            p = 0.0
 
         # A STOPPED run must never raise power again. `stop` is set on a stop request
         # and on abort; without this, a write already in flight can land AFTER the
@@ -233,30 +230,35 @@ class Player:
             return 0.0
         return p * (now / ref)
 
-    async def force_zero(self) -> list[int]:
-        """Write PW=0 on EVERY live channel, now, without dropping the link.
+    async def force_zero(self, chans: list[int] | None = None) -> list[int]:
+        """Write PW=0 on the targeted channels, now, without dropping the link.
 
-        `zero` must not mean "the channel we happened to be writing to". A zero
-        that leaves another plugged channel energised is not a zero, so this
-        walks the channels the box actually reported live and writes each one —
-        the same per-channel obligation k250_stop.py carries, minus the kill.
+        Default is every live channel: a zero that leaves another plugged
+        channel energised is not a zero. Pass `chans` (0-based) to target one.
 
-        Returns the 1-based channels zeroed, so the caller can report exactly
-        what it did rather than that it "stopped".
+        Sets the zero hold and resets slew to 0 BEFORE any await, so a pattern
+        tick cannot interpolate from the old level and re-energise the box.
+        The hold is lifted by `level` or `pattern`, not by resume.
+
+        Returns the 1-based channels zeroed.
         """
-        chans = list(self.channels) or [0]
-        self._pw_sent = {}
-        for ch in chans:
+        targets = list(chans) if chans is not None else (list(self.channels) or [0])
+        now = time.time()
+        self.zero_hold.update(targets)
+        for ch in targets:
+            self._ch_last[ch] = (0.0, now)
+        if self._last_p is not None:
+            self._last_p, self._last_t = 0.0, now
+        for ch in targets:
             await self.select(ch)
             await self.k.send({"PW": "0"})
             await asyncio.sleep(0.05)
-        # Seed the write cache with zero so `resume` is guaranteed to re-send the
-        # pattern's own level (the cache would otherwise skip it as unchanged).
-        self._pw_sent = {ch: ("0", time.time()) for ch in chans}
-        return [c + 1 for c in chans]
+            self._pw_sent[ch] = ("0", time.time())
+            self._ch_last[ch] = (0.0, time.time())
+        return [c + 1 for c in targets]
 
     async def watch_control(self) -> None:
-        """Act on the pause/resume channel for as long as this run lasts.
+        """Act on the control channel for as long as this run lasts.
 
         The box has ONE BLE link and this driver owns it, so a mid-scene change
         cannot arrive as a second client. It arrives as a message on the control
@@ -269,7 +271,7 @@ class Player:
         # A message written BEFORE this run began is not an instruction to THIS
         # run. The control file persists on disk, so without this guard the next
         # driver to start reads the last thing said to its predecessor and obeys
-        # it — which is how a fresh block began life already paused at zero.
+        # it — which is how a fresh block began life already held at zero.
         since = time.time()
         last_seq = None
         while not self.stop:
@@ -293,19 +295,21 @@ class Player:
         """Apply ONE control message. Split out of `watch_control` so a failure in
         a handler is caught and acked there instead of killing the loop — a live
         `speed` on the dual driver raised out of the task and left the run with no
-        working zero/pause channel."""
-        if cmd == "zero" and not self.paused:
-            self.paused = True
-            chans = await self.force_zero()
-            control.ack(msg, "paused", {"channels": chans})
-            log(f"PAUSED — PW=0 on channels {chans}, link held")
-        elif cmd == "resume" and self.paused:
-            self.paused = False
-            self._pw_sent = {}
-            control.ack(msg, "running")
-            log("RESUMED — back to the pattern's own level")
+        working zero channel."""
+        if cmd == "zero":
+            targets = None
+            if msg.get("channel") is not None:
+                targets = [int(msg["channel"])]
+            chans = await self.force_zero(targets)
+            control.ack(msg, "zeroed", {"channels": chans})
+            log(f"ZERO — PW=0 on channels {chans}, link held")
+        elif cmd == "resume":
+            # Removed: a zero is lifted by `level` or `pattern`, not resume.
+            control.ack(msg, "resume-gone")
+            log("RESUME is gone — lift a zero with level N or pattern NAME")
         elif cmd == "level" and msg.get("level") is not None:
             ch = int(msg.get("channel", 0) or 0)
+            self.zero_hold.discard(ch)
             self.level_now[ch] = max(0.0, float(msg["level"]))
             self._pw_sent = {}          # force the new level out at once
             control.ack(msg, "level",
@@ -322,6 +326,7 @@ class Player:
         elif cmd == "pattern" and msg.get("name"):
             name = str(msg["name"])
             if name in PATTERN_NAMES:
+                self.zero_hold.clear()
                 self.pattern_next = name
                 control.ack(msg, "pattern", {"pattern": name})
                 log(f"PATTERN -> {name}")

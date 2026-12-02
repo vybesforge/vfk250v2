@@ -118,6 +118,12 @@ def main(argv=None):
               flush=True)
         return 3
 
+    # Linux BlueZ: after a prior connect/disconnect the adapter can wedge so the
+    # child's own scan fails InProgress and looks like "box gone". The cycle
+    # drops every link, so it only runs now, while IDLE. Mid-scene it must not.
+    from ble_adapter import cycle as _cycle_adapter
+    _cycle_adapter()
+
     py = _pick_python()
     if not _has_bleak(py):
         print("REFUSED: the driver needs a python with `bleak` installed, and "

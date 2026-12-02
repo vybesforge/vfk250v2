@@ -81,8 +81,8 @@ Web app (separate repo): [vfk250-web](https://github.com/vybesforge/vfk250-web).
 ## Hardware
 
 [Kink K250-4S](https://kinkstore.com) 4-channel e-stim power box, firmware
-firmware **2.x only**. Support for 1.x is gone and the driver refuses any other major —
-and the box ships with v1.08, so update it first: https://www.kinkstore.com/estim/firmware/ BLE name `Kx250-4S`. Hosts: Linux (BlueZ), Windows
+**2.x only** — the driver refuses any other major. Update at
+https://www.kinkstore.com/estim/firmware/ . BLE name `Kx250-4S`. Hosts: Linux (BlueZ), Windows
 (WinRT) and macOS —
 all verified against real hardware. Nothing here is medical advice; the wearer
 owns every limit.

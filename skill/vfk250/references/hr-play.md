@@ -1,6 +1,6 @@
 # HR play — drive the box off the wearer's live heart rate
 
-**One path: `scripts/hr_modes.py`.** It reads an HR **trace file** and posts `level` (POWER) /
+**One path: `scripts/hr_modes.py`.** It reads the latest HR sample and posts `level` (POWER) /
 `speed` (MA) to a RUNNING block over the control channel. One process holds the watch link, one
 drives the box — never two watch connections, never a second BLE client.
 
@@ -11,7 +11,7 @@ Choosing a mode's numbers, and the internals you need while debugging a run: `hr
 ```bash
 python3 scripts/run_block.py --cap CAP --level L --secs S --pattern tide      # 1. BLOCK FIRST
 python3 scripts/hr_link.py                                                    # 2. background it
-python3 scripts/hr_drive.py --trace ~/.cache/k250/hr-live.jsonl --feed-only   # 3. background it
+python3 scripts/hr_drive.py --trace ~/.cache/k250/hr-live.json --feed-only    # 3. background it
 python3 scripts/hr_modes.py <mode> --cap CAP --secs S                         # 4. the game
 ```
 
@@ -63,30 +63,17 @@ none. The hold leaves a `hr_link` holder owning the adapter (it is holding the S
 the box — the box's power is independent), so `link_status.py` reports BUSY until you
 `hr_link.py --release`. Not a safety problem, an ownership one.
 
-**A warm hold sets the POWER to 0 — it does NOT pause the driver.** The distinction matters: a
-paused driver holds the box at 0 while ACKing and ignoring every level the next scene sends, and
-a plain level cannot clear a pause. So the hold uses `level 0` (driver still running) rather than
-`zero` (which pauses). If you ever DO pause by hand with `k250_control.py zero`, only
-`k250_control.py resume` will bring it back — levels alone will not.
+**A warm hold sets the POWER to 0 with `level 0`.** `zero` also writes PW=0 and keeps the
+link, but pattern ticks then stay at 0 until an explicit `level N` or `pattern NAME`. There
+is no `resume`. The warm hold uses `level 0` so the next scene's own `level` writes restore
+power immediately. A live `hr_modes` / `hr_drive` level stream will also lift a `zero`.
 
-**Two different silences — do not confuse them:**
+**Two silences:**
 
-| how you silence it | what it is | how it comes back |
-|---|---|---|
-| `k250_control.py level 0` | a plain level write | the next `level N` restores it, instantly, no state |
-| `k250_control.py zero` | a LATCHED pause (`PAUSED — PW=0, link held`) | only `k250_control.py resume` |
-
-Use `level 0` to hold the box quiet between scenes (that is what the warm hold does). Use `zero`
-for a deliberate dip *inside* a scene — it latches, so the scene's own level writes cannot undo
-it, and it waits for `resume`. That latch is the feature: a paused driver cannot be re-energised
-by a stray pattern tick.
-
-**Known unknown — do not trust `resume` alone.** In one live run the mode's own `resume` did not
-take: the driver logged no `RESUMED`, and the scene drove at 63–78% into a box that stayed at 0
-for its whole length. The code path is covered by `test_hr_modes`, so the miss is environmental
-and unexplained. The `level 0` hold above makes it moot, but if a scene after a hold feels like
-nothing: `k250_control.py resume`, then re-send the level, then read the box's `PW` echo before
-believing anything.
+| how you silence it | how it comes back |
+|---|---|
+| `k250_control.py level 0` | the next `level N` |
+| `k250_control.py zero` | `level N` or `pattern NAME` (pattern ticks stay at 0 until then) |
 
 ## Wire the strap — `hr_link.py` (step 2, then leave it running)
 
@@ -94,16 +81,15 @@ Do this AFTER the block is up: a held discovery owns the adapter, and the block'
 fails `InProgress`. `hr_link.py` REFUSES when no block is running, because getting this order
 backwards costs a whole debugging session. `hr_link.py --check` is safe to run at any time.
 
-- **Power-cycle the adapter ×3 before every block**, or `hr_link` will not link however visible the
-  strap looks. The wedge, its signature and why one pass does not stick: `protocol.md` (§ BlueZ
-  wedge).
+- **Do not power-cycle the adapter yourself.** `run_block.py` does the ×3 Linux cycle
+  before launch (the BlueZ wedge; see `protocol.md`). A cycle mid-scene drops the box.
 - The watch MAC is per-wearer: `K250_HR_ADDR` (or `GARMIN_HR_ADDR`), else one MAC in
   `~/.config/k250/hr-watch.addr`. With none it REFUSES — never guess a MAC.
 - **No `0x180D` advertiser = the watch is not broadcasting** → re-arm **Broadcast Heart Rate** on
   the watch, screen awake. It cannot be done remotely; phone Bluetooth OFF helps.
 - **The broadcast sleeps after a couple of minutes**, link held or not. The mode then reads stale HR
   and HOLDS LOW — that is the failsafe working, not a broken mode. The drop also re-wedges the
-  adapter, so the next attempt needs the ×3 cycle again.
+  adapter, so the next attempt needs a fresh `run_block` (it cycles first).
 - **No HRV from this watch — quote HR only.** The fenix 6X sends HR but no RR intervals (`rr=0`), so
   RMSSD/pNN50 are null.
 

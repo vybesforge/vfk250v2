@@ -157,9 +157,7 @@ def main():
     check("and it holds at the FLOOR, never at the cap",
           all(p is None or p in (hm.PW_FLOOR, hm.REST_PW) for p in sent), str(sent))
 
-    # A warm hold zeroes by PAUSING the driver, and a paused driver acks levels it does not act
-    # on -- so a new scene must resume it or it runs silent.
-    print("\nhr_modes — a new scene RESUMES a driver left paused by a warm hold:")
+    print("\nhr_modes — a new scene does NOT send resume:")
     cmds = []
     real_csend, real_send2, real_hr2 = hm.k250_control.send, hm.send, hm.hr_now
     hm.k250_control.send = lambda cmd, **k: (cmds.append(cmd), True)[1]
@@ -169,7 +167,7 @@ def main():
         hm.run_mode("mixed", 1.0, 40.0, calib=False)
     finally:
         hm.k250_control.send, hm.send, hm.hr_now = real_csend, real_send2, real_hr2
-    check("issued 'resume' before driving", cmds[:1] == ["resume"], str(cmds[:3]))
+    check("resume is not issued", "resume" not in cmds, str(cmds[:5]))
 
     print("\nhr_modes — control channel is acked vs refused:")
     send_msg = {}
@@ -203,17 +201,30 @@ def main():
     check("no driver -> send() returns False (the abort path)",
           hm.send(pw=20.0, cap=50.0) is False)
 
-    print("\nhr_modes — HR trace read + staleness:")
-    trace = os.path.join(tmp, "hr.jsonl")
-    with open(trace, "w") as f:
-        f.write(json.dumps({"hr": 77, "t": time.time()}) + "\n")
+    print("\nhr_modes — latest HR file + staleness:")
+    from hr_feed import write_hr, read_hr
+    trace = os.path.join(tmp, "hr-live.json")
+    write_hr(trace, 77)
+    write_hr(trace, 88)                       # must REPLACE, not append
     hm.TRACE = trace
     hr, age = hm.hr_now()
-    check("fresh trace parses", hr == 77 and age is not None and age <= hm.STALE, f"{hr},{age}")
-    with open(trace, "w") as f:
-        f.write(json.dumps({"hr": 90, "t": time.time() - 60.0}) + "\n")
+    check("fresh file parses the latest sample", hr == 88 and age is not None and age <= hm.STALE,
+          f"{hr},{age}")
+    with open(trace, encoding="utf-8") as f:
+        body = f.read()
+    check("the file holds one JSON object, not a growing log",
+          body.count('"hr"') == 1 and "\n{" not in body, body[:80])
+    # stale: write a sample in the past via the raw file
+    import json as _json
+    tmpf = trace + ".tmp"
+    with open(tmpf, "w", encoding="utf-8") as f:
+        _json.dump({"hr": 90, "t": time.time() - 60.0}, f)
+    os.replace(tmpf, trace)
     hr, age = hm.hr_now()
-    check("stale trace is detectable", age is not None and age > hm.STALE, f"{age}")
+    check("stale sample is detectable", age is not None and age > hm.STALE, f"{age}")
+    hr2, age2 = read_hr(trace)
+    check("read_hr agrees with hr_now", hr2 == hr and age2 is not None and age2 > hm.STALE,
+          f"{hr2},{age2}")
 
     print("\nhr_drive — refusals (no MAC guessing, no capping by default):")
     os.environ.pop("K250_HR_ADDR", None)

@@ -9,7 +9,7 @@ posts `level` (POWER) and `speed` (MA) messages to a RUNNING block through
 So start a block first, then run a mode against it:
 
   python3 scripts/run_block.py --cap 50 --level 8 --secs 600 --pattern flat   # the block
-  python3 scripts/hr_drive.py --trace /tmp/hr.jsonl --feed-only               # the HR feed
+  python3 scripts/hr_drive.py --trace /tmp/hr-live.json --feed-only           # the HR feed
   python3 scripts/hr_modes.py mirror --cap 50 --secs 60
 
 Modes (each derives its bands as a % of a baseline it measures from your own HR):
@@ -30,7 +30,7 @@ Safety, baked into every mode:
   - one mode at a time, and every mode has a `--secs` deadline. No deadline = a runaway.
 
 Environment:
-  K250_HR_TRACE   path to the HR JSONL trace (default ~/.cache/k250/hr-live.jsonl)
+  K250_HR_TRACE   path to the latest-only HR file (default ~/.cache/k250/hr-live.json)
   K250_RUNTIME    overrides the runtime dir holding control.json (see k250_codec)
 """
 from __future__ import annotations
@@ -45,8 +45,9 @@ from pathlib import Path
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import k250_control                      # noqa: E402
+from hr_feed import DEFAULT_PATH as _HR_DEFAULT, read_hr   # noqa: E402
 
-TRACE = os.path.expanduser(os.environ.get("K250_HR_TRACE", "~/.cache/k250/hr-live.jsonl"))
+TRACE = os.path.expanduser(os.environ.get("K250_HR_TRACE", _HR_DEFAULT))
 # One state file for the session: the live scene cap, and (once learned) the strap's MAC.
 # Shared with hr_link/hr_drive, so it answers both "how hard may this go" and "which strap".
 SESSION = os.path.expanduser(os.environ.get("K250_SESSION", "~/.cache/k250/hr-session.json"))
@@ -110,13 +111,8 @@ def rest(cap: float) -> None:
 
 
 def hr_now() -> tuple[float | None, float | None]:
-    """Newest (hr, age_s) from the trace, or (None, None)."""
-    try:
-        with open(TRACE) as f:
-            rec = json.loads(f.readlines()[-1])
-        return float(rec["hr"]), time.time() - float(rec.get("t", 0))
-    except Exception:
-        return None, None
+    """The current (hr, age_s), or (None, None). The file holds only the latest sample."""
+    return read_hr(TRACE)
 
 
 def beats_to_ma(bps: float) -> float:
@@ -278,11 +274,8 @@ def run_mode(name: str, secs: float, cap: float, calib: bool = True,
             rest(cap)
             return
         log(f"  baseline HR = {base:.0f} bpm — bands are % of this")
-    # The driver may be PAUSED: a warm hold zeroes by PAUSING it, and a paused driver holds 0
-    # while still ACKING every level we send -- so a scene can come up "running" and be silent,
-    # with nothing in the log to say why. Resume first; a driver that was never paused just acks.
-    k250_control.send("resume")
     # Prove a driver is actually listening BEFORE we pretend to drive it.
+    # A prior `zero` is lifted by the level we send next — there is no resume.
     if not send(pw=PW_FLOOR, cap=live_cap(cap, capfile)):
         log("  !! NO RUNNING BLOCK ANSWERED — start one with run_block.py first, then retry.")
         return

@@ -42,17 +42,18 @@ python3 scripts/k250_control.py speed 50     # box MA, 0..100
   hardcoded factor while the launcher chose a different axis top.
 - `speed 101` must be REFUSED before anything is sent.
 
-## 3. The pause channel — the safety path
+## 3. The zero channel — the safety path
 
 ```bash
-python3 scripts/k250_control.py zero      # power to 0, LINK HELD, run alive
-python3 scripts/k250_control.py resume    # back to the pattern's level
+python3 scripts/k250_control.py zero      # PW=0, LINK HELD, run alive
+python3 scripts/k250_control.py level 12  # lift the zero / move the level
 python3 scripts/k250_control.py kill      # zero AND end the run
 ```
 
-`zero` must drop power to nothing while the log keeps ticking (link held). If `zero`
-returns exit 2 (`NO DRIVER ANSWERED`), nothing was sent and the box is unchanged — say so,
-never report it as a stop.
+`zero` must drop power to nothing while the log keeps ticking (link held). Pattern ticks
+stay at 0 until `level` or `pattern`. There is no `resume`. If `zero` returns exit 2
+(`NO DRIVER ANSWERED`), nothing was sent and the box is unchanged — say so, never report
+it as a stop.
 
 ## 4. A pattern that MOVES the character — and which end is the buzz
 
@@ -78,7 +79,7 @@ Strap in Broadcast HR. **Order matters** (block first, strap second):
 ```bash
 python3 scripts/run_block.py --cap 20 --level 12 --secs 180 --pattern flat
 python3 scripts/hr_link.py                      # background it; prints STRAP LINKED
-python3 scripts/hr_drive.py --trace ~/.cache/k250/hr-live.jsonl --feed-only   # background too
+python3 scripts/hr_drive.py --trace ~/.cache/k250/hr-live.json --feed-only    # background too
 python3 scripts/hr_modes.py mirror --cap 20 --secs 60                         # foreground
 ```
 
