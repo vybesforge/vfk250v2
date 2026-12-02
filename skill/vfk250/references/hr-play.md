@@ -73,10 +73,10 @@ python3 scripts/hr_modes.py <mode> --cap CAP --secs S                         # 
 - No `0x180D` advertiser anywhere = the watch is not broadcasting → re-arm **Broadcast Heart Rate**
   (Settings → Sensors & Accessories), screen awake. It cannot be done remotely. Phone Bluetooth OFF
   helps; an active Garmin Connect link competes for the watch.
-- **No HRV from his watch — quote HR only.** The fenix 6X sends HR but no RR intervals (`rr=0`), so
-  RMSSD/pNN50 are null. Do not build a mode or a claim on HRV from this strap. (Carried over from the
-  retired `pepper-garmin-hr` note, 2026-11-09; not re-verified since — check `rr_ms` in the JSONL if it
-  matters.) Only some straps broadcast RR at all.
+- **No HRV from this watch — quote HR only.** The fenix 6X sends HR but no RR intervals (`rr=0`), so
+  RMSSD/pNN50 are null. Do not build a mode or a claim on HRV from this strap. (Carried over from an
+  earlier private note, not re-verified since — check `rr_ms` in the JSONL if it matters.) Only some
+  straps broadcast RR at all.
 - Radio wedged (`Powered: yes`, nothing connects): `bluetoothctl power off/on` ×3 — that drops the BOX
   link too, so re-run the block afterwards.
 
