@@ -1,5 +1,46 @@
 # Changelog
 
+## 3.0.4 — the prose catches up with the axis, and the next session gets a plan
+
+Flipping the values in 3.0.0 fixed the code and left the words behind. Seventeen docstrings,
+comments and log lines still described the OLD axis, where the top was the slow end and `0`
+was the buzz:
+
+```
+at the top of the axis so each beat is counted   ->  at the slow end   (the code writes MA 0)
+Short buzzy licks at MA=0                        ->  at the buzz end   (the code writes MA 100)
+"DROP to 0"  (a runtime log line)                ->  "DROP to the buzz"
+Bounce: ... while MA rises                       ->  ... while MA slides from the buzz to the slow end
+```
+
+Nothing behavioural changed, and that is proven rather than asserted: `tools/ma_stream_diff.py`
+reports **65/65 patterns writing IDENTICAL MA streams** across the fix. But the words matter --
+they are what a model reads when choosing a pattern, and half of them promised the opposite
+direction from the code they describe. A docstring that lies about direction is the same bug
+this release exists to kill, one layer up.
+
+Also `docs/NEXT-SESSION.md` — the end-to-end plan for testing 3.x on the box: the state of both
+repos, the ordered tests with pass/fail criteria, the traps, and the publish commands. It is a
+handoff, not documentation: delete it when 3.x ships.
+
+## 3.0.3 — the web app leaves; it is its own repo now
+
+`web/` is gone, extracted with its history intact (`git subtree split`) into
+**https://github.com/vybesforge/vfk250-web** — where a UI belongs: this repo is a skill, and a
+skill should be the driver plus the manual for it. The app's files were verified byte-identical
+in the new repo before deletion.
+
+Nothing here ever imported the app, so nothing broke. What moved:
+
+- `requirements.txt` is the DRIVER's list now: `bleak`, and nothing else. fastapi / uvicorn /
+  httpx / pyyaml / python-multipart were the bridge's and went with it.
+- `.gitignore` drops the `web/` rules (they travelled with the app).
+- README / NOTICE / SKILL.md point at the new repo, and SKILL.md states the dependency
+  direction: the app spawns this skill's scripts; this skill needs nothing from the app.
+
+The new repo's `config.yaml -> k250` names a *sibling* checkout
+(`../vfk250/skill/vfk250/scripts/`), so nothing is copied between the two.
+
 ## 3.0.2 — one front door for the live channel, and the dead `pause` verb goes
 
 Five wrapper scripts (`k250-zero`, `-resume`, `-level`, `-speed`, `-pattern`) each carried the

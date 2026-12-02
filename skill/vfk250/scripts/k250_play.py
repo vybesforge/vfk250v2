@@ -451,8 +451,8 @@ async def p_thrust(pl: Player, base: float, peak: float, secs: float):
 
 
 async def p_engulf(pl: Player, base: float, peak: float, secs: float):
-    """Suck: the mouth works you. Short buzzy licks at MA=0, then it takes you
-    deep -- MA glides to slow and heavy as the power climbs -- holds, releases
+    """Suck: the mouth works you. Short buzzy licks at the buzz end, then it takes
+    you deep -- MA glides to slow and heavy as the power climbs -- holds, releases
     back to buzzy, and starts again."""
     deep = min(pl.hardcap, peak)
     t0 = time.time()
@@ -512,8 +512,8 @@ async def p_milker(pl: Player, base: float, peak: float, secs: float):
 
 
 async def p_flick(pl: Player, base: float, peak: float, secs: float):
-    """Lick: quick tongue-flicks. Short buzzy taps (MA=0) with tiny gaps, then
-    one long slow sweep where MA glides up and back -- the tongue pressing
+    """Lick: quick tongue-flicks. Short buzzy taps with tiny gaps, then one long
+    slow sweep where MA slides to the slow end and back -- the tongue pressing
     harder, then easing."""
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
@@ -533,8 +533,8 @@ async def p_flick(pl: Player, base: float, peak: float, secs: float):
 
 async def p_jelly(pl: Player, base: float, peak: float, secs: float):
     """Jelly: a wobbling pulse. Power oscillates fast between a low and a high
-    on a soft sine while MA wobbles in counterpoint -- when power is high MA
-    drops buzzy, when power is low MA rises. Reads as a shake, like something
+    on a soft sine while MA wobbles in counterpoint -- when power is high MA goes
+    to the buzz, when power is low MA slides to the slow end. Reads as a shake,
     soft moving inside."""
     lo, hi = base, peak * 0.9
     t0 = time.time()
@@ -543,7 +543,7 @@ async def p_jelly(pl: Player, base: float, peak: float, secs: float):
             return
         ph = (time.time() - t0) / 1.6 * 2 * math.pi
         await pl.w(lo + (hi - lo) * (0.5 - 0.5 * math.cos(ph)))
-        # counterpoint: power high -> MA low (buzzy), power low -> MA high
+        # counterpoint: power high -> the buzz end, power low -> the slow end
         await pl.ma((1 - min(1.0, 1.2 + 1.2 * math.cos(ph))) * 100)
         await asyncio.sleep(0.06)
 
@@ -552,8 +552,8 @@ async def p_jelly(pl: Player, base: float, peak: float, secs: float):
 
 async def p_fangs(pl: Player, base: float, peak: float, secs: float):
     """Fangs: two quick bites per cycle -- a sharp pair of peaks with a small
-    valley between, then a long low rest. MA stays low so each bite stays
-    sharp and sudden."""
+    valley between, then a long low rest. MA stays at the buzz end so each bite
+    stays sharp and sudden."""
     await pl.ma(100)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
@@ -575,7 +575,7 @@ async def p_fangs(pl: Player, base: float, peak: float, secs: float):
 
 async def p_heartbeat(pl: Player, base: float, peak: float, secs: float):
     """Heartbeat: lub-dub -- two quick surges then a pause, the classic. MA parked
-    at the top of the axis so each beat is counted, not felt as buzz."""
+    at the slow end so each beat is counted, not felt as buzz."""
     await pl.ma(0)
     hi = min(pl.hardcap, peak)
     t0 = time.time()
@@ -644,8 +644,8 @@ async def p_friction(pl: Player, base: float, peak: float, secs: float):
 
 
 async def p_bounce(pl: Player, base: float, peak: float, secs: float):
-    """Bounce: power bounces low->mid->high->low while MA rises, so each bounce
-    lands at a different character than the last."""
+    """Bounce: power bounces low->mid->high->low while MA slides from the buzz to
+    the slow end, so each bounce lands at a different character."""
     hi = min(pl.hardcap, peak)
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
@@ -788,7 +788,7 @@ async def p_edging_pulse(pl: Player, base: float, peak: float, secs: float):
 
 async def p_edging_wave(pl: Player, base: float, peak: float, secs: float):
     """Edging waves: high wave stim, the swell that keeps you right at the line.
-    (MA sits at the top of the axis for the whole run -- the old 3000-6000 swing
+    (MA sits at the slow end for the whole run -- the old 3000-6000 swing
     was entirely above this box's ceiling, so it always did.)"""
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
@@ -932,7 +932,7 @@ async def p_edge(pl: Player, base: float, peak: float, secs: float):
 
 async def p_verge(pl: Player, base: float, peak: float, secs: float):
     """Edge, sharpened: hover buzzy under the line, then push OVER it in thump
-    mode (MA to the top of the axis) so you can count the beats you can't have."""
+    mode (MA to the slow end) so you can count the beats you can't have."""
     t0 = time.time()
     while time.time() - t0 < secs and not pl.stop:
         await pl.ma(100)
@@ -944,7 +944,7 @@ async def p_verge(pl: Player, base: float, peak: float, secs: float):
 
 
 async def p_groove(pl: Player, base: float, peak: float, secs: float):
-    """Locked to the thump: MA held at the top of the axis, power pulsing once per
+    """Locked to the thump: MA held at the slow end, power pulsing once per
     beat so each thump lands heavier. Slow, deliberate, unavoidable."""
     await pl.ma(0)
     t0 = time.time()
@@ -1046,7 +1046,7 @@ async def p_drift(pl: Player, base: float, peak: float, secs: float):
 
 
 async def p_metronome(pl: Player, base: float, peak: float, secs: float):
-    """Slow heavy beat (MA at the top of the axis), power surging on it, and the
+    """Slow heavy beat (MA at the slow end), power surging on it, and the
     surge creeps UP over the run because slow beats deliver less average energy."""
     await pl.ma(0)
     t0 = time.time()
@@ -1136,7 +1136,7 @@ async def p_crawl(pl: Player, base: float, peak: float, secs: float):
 
 
 async def p_heavy(pl: Player, base: float, peak: float, secs: float):
-    """Slow end done right: MA at the top of the axis, but power COMPENSATED hard
+    """Slow end done right: MA at the slow end, but power COMPENSATED hard
     (+18%) because the slow end delivers far less average energy than the buzzy end."""
     await pl.ma(0)
     comp = min(pl.hardcap, peak + 18)
@@ -1163,7 +1163,7 @@ async def p_sweep_drop(pl: Player, base: float, peak: float, secs: float):
             await asyncio.sleep(0.3)
         await pl.hold(3.5, base, tick=0.1)          # sit at the top
         await pl.ma(100)                              # THE DROP
-        print(f"      DROP to 0 at {time.time()-t0:.0f}s", flush=True)
+        print(f"      DROP to the buzz at {time.time()-t0:.0f}s", flush=True)
         await pl.hold(3.0, base * 0.85, tick=0.1)
 
 
@@ -1274,8 +1274,8 @@ async def p_swell(pl: Player, base: float, peak: float, secs: float):
 async def p_arc(pl: Player, base: float, peak: float, secs: float):
     """COMPOSED ARC (all four verified winners in one motion):
       1. two speed sweeps at your calibrated power (flat, ~13 s travel)
-      2. climb to the top of the speed axis, sit, then HARD DROP to 0
-      3. cooldown: MA=0 soft buzz that just hums at you
+      2. MA slides from the buzz to the slow end, sits, then HARD DROP to the buzz
+      3. cooldown: MA at the buzz end, humming at you
       4. back into the sweep, slightly hotter, and repeat
     """
     t0 = time.time()
@@ -1300,7 +1300,7 @@ async def p_arc(pl: Player, base: float, peak: float, secs: float):
             await asyncio.sleep(0.3)
         await pl.hold(3.0, base, tick=0.1)
         await pl.ma(100)
-        print(f"      DROP to 0 at {time.time()-t0:.0f}s", flush=True)
+        print(f"      DROP to the buzz at {time.time()-t0:.0f}s", flush=True)
         await pl.hold(2.5, base * 0.92, tick=0.1)
         # --- 3. cooldown hum
         print(f"      COOLDOWN at {time.time()-t0:.0f}s", flush=True)
@@ -1393,9 +1393,9 @@ async def p_signature(pl: Player, base: float, peak: float, secs: float):
 
     1. open: speed sweep, power FLAT at base (~38%), 0<->25 over 13 s, x2
     2. high breath: power base<->peak (~38-50%) with speed out of phase
-    3. climb to the top of the speed axis, sit, then HARD DROP to 0
-    4. beats at the top after the landing
-    5. cooldown: MA=0 soft hum that just sits there
+    3. MA slides from the buzz to the slow end, sits, then HARD DROP to the buzz
+    4. beats on the landing, still at the buzz
+    5. cooldown: MA at the buzz end, humming
     6. one deliberate excursion ABOVE the pleasure window, then back
     7. return to the sweep
     """
@@ -1433,7 +1433,7 @@ async def p_signature(pl: Player, base: float, peak: float, secs: float):
             await asyncio.sleep(0.3)
         await pl.hold(3.0, base, tick=0.1)
         await pl.ma(100)
-        print(f"      [3] HARD DROP to 0  ({time.time()-t0:.0f}s)", flush=True)
+        print(f"      [3] HARD DROP to the buzz  ({time.time()-t0:.0f}s)", flush=True)
         # 4. beats on the landing
         for _ in range(2):
             await pl.hold(0.6, min(pl.hardcap, peak * 0.98), tick=0.05)
