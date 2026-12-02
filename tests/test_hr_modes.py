@@ -98,6 +98,49 @@ def main():
     check("MA is clamped to 1..99 (the games never take either end), not rescaled",
           su == [1, 1, 50, 99, 99], str(su))
 
+    print("\nhr_modes — the live cap file (re-read every tick, clamped to the ceiling):")
+    f = os.path.join(tempfile.mkdtemp(prefix="cap-"), "session.json")
+
+    def put(text):
+        with open(f, "w") as fh:
+            fh.write(text)
+
+    check("missing file -> the ceiling", hm.live_cap(90, f) == 90)
+    put(json.dumps({"cap": 50}))
+    check("{'cap': 50} -> 50", hm.live_cap(90, f) == 50)
+    put(json.dumps({"cap": 200}))
+    check("a file ABOVE the ceiling is CLAMPED to it", hm.live_cap(90, f) == 90)
+    put("nonsense")
+    check("garbage -> the ceiling (the safe direction)", hm.live_cap(90, f) == 90)
+    put(json.dumps({"watch_mac": "F0:99:19:73:25:6C"}))
+    check("no 'cap' key -> the ceiling", hm.live_cap(90, f) == 90)
+    _real = hm.SESSION
+    hm.SESSION = os.path.join(tempfile.mkdtemp(prefix="cap-"), "absent.json")
+    check("no capfile argument -> the default state file, absent -> the ceiling",
+          hm.live_cap(90) == 90)
+    hm.SESSION = _real
+
+    # The whole point: a change lands MID-RUN. Drive run_mode with a fake shell and flip the
+    # file under it.
+    caps = []
+    real_send, real_hr = hm.send, hm.hr_now
+    hm.send = lambda pw=None, ma=None, cap=0.0: (caps.append(cap), True)[1]
+    hm.hr_now = lambda: (90.0, 0.0)
+    put(json.dumps({"cap": 60}))
+
+    def flip():
+        time.sleep(0.6)
+        put(json.dumps({"cap": 20}))
+
+    threading.Thread(target=flip, daemon=True).start()
+    try:
+        hm.run_mode("mixed", 1.4, 90.0, calib=False, capfile=f)
+    finally:
+        hm.send, hm.hr_now = real_send, real_hr
+    check("the cap came DOWN mid-run without a restart", 60 in caps and 20 in caps,
+          str(sorted(set(caps))))
+    check("and never exceeded the wearer's ceiling", max(caps) <= 90.0, str(max(caps)))
+
     print("\nhr_modes — control channel is acked vs refused:")
     send_msg = {}
 
