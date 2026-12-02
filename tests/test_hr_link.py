@@ -55,9 +55,23 @@ class HrLinkTest(unittest.TestCase):
         self.assertEqual(hr_link.main(["--check"]), 0)
 
     def test_already_linked_is_a_noop(self):
+        """A block is up and the strap is already linked -> nothing to do, exit 0.
+
+        `stray_holders` and `holder` ARE stubbed: both read real state (the process table and the
+        pidfile), so any live session -- a warm one holds hr_link on purpose -- makes this
+        refuse instead of no-op, and the test fails for reasons unrelated to the code under
+        test. Caught by running the suite mid-session, with the box warm.
+        """
+        keep = (hr_link.BOX_DRIVERS, hr_link.connected, hr_link.stray_holders, hr_link.holder)
         hr_link.BOX_DRIVERS = ("ps",)          # a block is up
         hr_link.connected = lambda a: True
-        self.assertEqual(hr_link.main([]), 0)
+        hr_link.stray_holders = lambda: []
+        hr_link.holder = lambda: None           # ...and no pidfile holder either
+        try:
+            self.assertEqual(hr_link.main([]), 0)
+        finally:
+            (hr_link.BOX_DRIVERS, hr_link.connected, hr_link.stray_holders,
+             hr_link.holder) = keep
 
     def test_a_check_probe_is_not_a_holder(self):
         """`--check` is documented safe to run at ANY time, so it must never read as a holder.
