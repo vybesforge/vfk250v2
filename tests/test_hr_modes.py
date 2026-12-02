@@ -157,6 +157,20 @@ def main():
     check("and it holds at the FLOOR, never at the cap",
           all(p is None or p in (hm.PW_FLOOR, hm.REST_PW) for p in sent), str(sent))
 
+    # A warm hold zeroes by PAUSING the driver, and a paused driver acks levels it does not act
+    # on -- so a new scene must resume it or it runs silent.
+    print("\nhr_modes — a new scene RESUMES a driver left paused by a warm hold:")
+    cmds = []
+    real_csend, real_send2, real_hr2 = hm.k250_control.send, hm.send, hm.hr_now
+    hm.k250_control.send = lambda cmd, **k: (cmds.append(cmd), True)[1]
+    hm.send = lambda pw=None, ma=None, cap=0.0: True
+    hm.hr_now = lambda: (95.0, 0.0)
+    try:
+        hm.run_mode("mixed", 1.0, 40.0, calib=False)
+    finally:
+        hm.k250_control.send, hm.send, hm.hr_now = real_csend, real_send2, real_hr2
+    check("issued 'resume' before driving", cmds[:1] == ["resume"], str(cmds[:3]))
+
     print("\nhr_modes — control channel is acked vs refused:")
     send_msg = {}
 

@@ -278,6 +278,10 @@ def run_mode(name: str, secs: float, cap: float, calib: bool = True,
             rest(cap)
             return
         log(f"  baseline HR = {base:.0f} bpm — bands are % of this")
+    # The driver may be PAUSED: a warm hold zeroes by PAUSING it, and a paused driver holds 0
+    # while still ACKING every level we send -- so a scene can come up "running" and be silent,
+    # with nothing in the log to say why. Resume first; a driver that was never paused just acks.
+    k250_control.send("resume")
     # Prove a driver is actually listening BEFORE we pretend to drive it.
     if not send(pw=PW_FLOOR, cap=live_cap(cap, capfile)):
         log("  !! NO RUNNING BLOCK ANSWERED — start one with run_block.py first, then retry.")
