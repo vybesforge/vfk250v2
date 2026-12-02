@@ -11,8 +11,8 @@ shipped entry point — against a fake driver that accepts the control channel, 
 live HR trace. Per game it checks:
 
   * the game posted SPEED and LEVEL at all (silence is the failure that hides)
-  * every speed message carries `box_ma` (the box's own number), never `ma`
-  * that `box_ma` is inside the box's axis, 1..99
+  * every speed message carries `ma` (the box's own number), never the retired `box_ma`
+  * that `ma` is inside the box's axis, 1..99
   * no level message exceeds the caller's cap
   * power AND character both actually moved (not pinned at one value)
 
@@ -123,19 +123,19 @@ def judge(label, msgs):
     level = [m for m in msgs if m.get("cmd") == "level"]
     check(f"{label}: drove SPEED", bool(speed), f"{len(speed)} messages")
     check(f"{label}: drove LEVEL", bool(level), f"{len(level)} messages")
-    check(f"{label}: speed uses box_ma, never a driver-axis value",
-          all("box_ma" in m and "ma" not in m for m in speed),
-          str([m for m in speed if "box_ma" not in m or "ma" in m][:2]))
-    check(f"{label}: box_ma inside the box's 1..99",
-          all(1 <= float(m["box_ma"]) <= 99 for m in speed if "box_ma" in m),
-          str([m for m in speed if "box_ma" in m and not 1 <= float(m["box_ma"]) <= 99][:3]))
+    check(f"{label}: speed uses ma, never the retired box_ma",
+          all("ma" in m and "box_ma" not in m for m in speed),
+          str([m for m in speed if "ma" not in m or "box_ma" in m][:2]))
+    check(f"{label}: ma inside the box's 1..99",
+          all(1 <= float(m["ma"]) <= 99 for m in speed if "ma" in m),
+          str([m for m in speed if "ma" in m and not 1 <= float(m["ma"]) <= 99][:3]))
     check(f"{label}: no level above the cap ({CAP:g})",
           all(float(m["level"]) <= CAP for m in level),
           str([m for m in level if float(m["level"]) > CAP][:3]))
     check(f"{label}: power moved", len({m["level"] for m in level}) > 1,
           str(sorted({m["level"] for m in level})[:8]))
-    check(f"{label}: character moved", len({float(m["box_ma"]) for m in speed}) > 1,
-          str(sorted({float(m["box_ma"]) for m in speed})[:8]))
+    check(f"{label}: character moved", len({float(m["ma"]) for m in speed}) > 1,
+          str(sorted({float(m["ma"]) for m in speed})[:8]))
 
 
 def main():

@@ -134,10 +134,15 @@ def band_of(base: float, lo_pct: float, hi_pct: float) -> tuple[float, float]:
 # Each mode keeps a dict of state across ticks and returns (pw, ma).
 
 def m_mirror(st, hr, base=None, cap=100.0):
-    """One stroke per heartbeat. Power rides gently with HR too."""
+    """One stroke per heartbeat. Power rides gently with HR too.
+
+    The ride is a FRACTION of the ceiling, not a fixed absolute band: at cap 100 it is
+    the original 22..52 %, and at the low caps this mode is actually driven with
+    (12-20 %) it scales down with the ceiling instead of pinning flat at it.
+    """
     ma = beats_to_ma(hr / 60.0)
     lo, hi = band_of(base or hr, -10, 25)
-    return clamp(22 + 30 * pos_of(hr, lo, hi), 0.0, cap), ma
+    return clamp(cap * (0.22 + 0.30 * pos_of(hr, lo, hi)), 0.0, cap), ma
 
 
 def m_punish(st, hr, base=None, lo_pct=-8, hi_pct=18, cap=100.0):

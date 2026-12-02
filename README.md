@@ -73,7 +73,8 @@ $env:VK250_PY = "$HOME\.vfk250\Scripts\python.exe"
 
 Full operating manual: [`skill/vfk250/SKILL.md`](skill/vfk250/SKILL.md).
 Before publishing any change: [`docs/ON-THE-BOX.md`](docs/ON-THE-BOX.md) — the hardware gate the unit tests cannot cover.
-Testing 3.x end to end: [`docs/NEXT-SESSION.md`](docs/NEXT-SESSION.md) (a handoff — delete it once 3.x ships).
+Testing 3.x end to end: run the suite (`for t in tests/test_*.py; do python3 "$t" || echo FAIL $t; done`)
+and then `docs/ON-THE-BOX.md`, which is the gate. Nothing here drives the radio.
 Protocol details and firmware traps: [`skill/vfk250/references/protocol.md`](skill/vfk250/references/protocol.md).
 Web app (separate repo): [vfk250-web](https://github.com/vybesforge/vfk250-web).
 

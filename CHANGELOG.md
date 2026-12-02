@@ -1,5 +1,33 @@
 # Changelog
 
+## 3.0.9 — the wedge, the pattern slot, and a guard that never ran
+
+On-the-box session against fw 2.00.09, felt end to end. The real lesson was a step the skill had
+demoted.
+
+**The BlueZ wedge is the FIRST step, not a last resort.** `org.bluez.Error.InProgress` on the next
+scan while BlueZ still reports `Discovering: no` follows *any* connect/disconnect, and it is what
+made `hr_link` fail to link four times running while the strap sat plainly visible in discovery.
+The fix was carried by an earlier version of this skill and the 3.x lean-out cut it down to a
+reactive footnote: power-cycle the adapter **×3 before every block** — three times, not once. With
+it in place the whole four-step HR flow came up first try.
+
+**The box's Pattern is `Stroke` (`Intense` fallback), set by hand — never `Manual`.** `MA` is the
+dial on the box's own generator, so a slot parked on `Manual` has nothing to act on. Felt on the
+box: `Stroke` + `MA` 0 is slow/heavy, 100 is fast/buzzy. The old "set every driven channel to
+Manual" line was wrong in SKILL.md, in `protocol.md`, and in the launcher's own log.
+
+**`mirror` scaled its power off a fixed 22 % floor**, so at the 12-20 % ceilings this mode is
+actually driven with, power pinned flat at the cap while only the character moved — the one thing
+the mode promises is that power rides HR. The ride is now a *fraction* of the ceiling: identical
+at cap 100, alive at cap 15. Confirmed live (PW 11↔14 as HR drifted 68↔80).
+
+**A guard that never ran.** `tests/test_hr_games_tour.py` is opt-in (`K250_TOUR_TEST=1`), so a
+plain sweep scored it as a pass forever — while it asserted the long-dead `box_ma` key and then
+died on `KeyError`. It asserts `ma` now, and runs. Separately: `link_status` no longer calls a
+bare adapter IDLE while an `hr_link`/`hr_drive` holds it, and `hr_link --check` no longer calls a
+healthy holder a "stray" to be released.
+
 ## 3.0.8 — protocol.md stops arguing its own case
 
 Asked why the evidence and traps were in there at all: because it had become half reference and
@@ -663,13 +691,13 @@ for 50 minutes owning discovery while a fresh session hand-rolled connects again
 - `link_status` gained `hr_link_holder` and appends the same warning to its assessment, so the box
   path sees the wedge too.
 - `SKILL.md` / `hr-play.md` state the two rules that were missing (and that the retired
-  `pepper-garmin-hr` had, which is why its absence hurt): **never write your own scan/connect
+  `garmin-hr` had, which is why its absence hurt): **never write your own scan/connect
   script** — use `hr_link`/`hr_drive` and run `--check` before improvising — and **never power-cycle
   the radio during a scene**, which drops the box link and kills the run.
 
 ## 2.3.2 — carry over the one thing the retired HR skill knew
 
-`pepper-garmin-hr` — a standalone Garmin-HR stack, now retired — was a working toolchain pointed at a
+`garmin-hr` — a standalone Garmin-HR stack, now retired — was a working toolchain pointed at a
 dead end: `hr-play`'s whole output is a `k250-scene` command, and that program was purged with v1. Its
 caveat that "the combined HR+K250 path needs its own tested ownership workflow" is also obsolete, since
 this skill now IS that workflow.

@@ -68,11 +68,17 @@ wrong. The cause is structural, so retrying harder never fixes it:
 - **No `0x180D` advertiser anywhere = the watch is not broadcasting** → re-arm **Broadcast Heart
   Rate** (Settings → Sensors & Accessories), screen awake. It cannot be done remotely. Phone
   Bluetooth OFF helps; an active Garmin Connect link competes for the watch.
+- **The broadcast sleeps after a couple of minutes**, link held or not. The mode then reads stale HR
+  and HOLDS LOW — that is the failsafe working, not a broken mode. Re-arm it on the watch; and note
+  the drop also re-wedges the adapter, so the next attempt needs the ×3 cycle again.
 - **No HRV from this watch — quote HR only.** The fenix 6X sends HR but no RR intervals (`rr=0`),
   so RMSSD/pNN50 are null. Do not build a mode or a claim on HRV from this strap; only some
   straps broadcast RR at all. (Not re-verified — check `rr_ms` in the JSONL if it matters.)
-- Radio wedged (`Powered: yes`, nothing connects): `bluetoothctl power off/on` ×3 — that drops the
-  BOX link too, so re-run the block afterwards.
+- **Power-cycle the adapter ×3 BEFORE every block or HR attempt** — three times, not once, and not
+  only once it is already broken: `for i in 1 2 3; do bluetoothctl power off; sleep 2; bluetoothctl
+  power on; sleep 2; done`. `InProgress` on the next scan while BlueZ still says `Discovering: no`
+  follows *any* connect/disconnect, and it is what makes `hr_link` fail to link at all while the
+  strap is plainly visible in discovery. It drops the BOX link, so redo the block afterwards.
 
 ### When the strap won't connect — in THIS order
 

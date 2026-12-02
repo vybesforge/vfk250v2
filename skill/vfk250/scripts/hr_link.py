@@ -95,12 +95,18 @@ def stray_holders() -> list[int]:
     """Live hr_link processes other than us that wrote NO pidfile.
 
     A holder that wrote no pidfile still grabs discovery on its next retry, so the pidfile
-    alone is not enough to say the adapter is free. Matches only
-    processes whose command line STARTS with a python (so the shell wrapper around this very
-    invocation, whose command line contains the script name, is not mistaken for a holder).
+    alone is not enough to say the adapter is free. The pidfile's OWN pid is excluded: a
+    healthy current holder is not a stray, and calling it one sends the operator off to
+    `--release` a link that is working. Matches only processes whose command line STARTS
+    with a python (so the shell wrapper around this very invocation, whose command line
+    contains the script name, is not mistaken for a holder).
     """
     out = _run(["ps", "-eo", "pid=,cmd="])
     me = os.getpid()
+    try:
+        keep = int(open(PIDFILE).read().split()[0])
+    except (OSError, ValueError, IndexError):
+        keep = None
     found = []
     for line in out.splitlines():
         pid_s, _, cmd = line.strip().partition(" ")
@@ -108,7 +114,7 @@ def stray_holders() -> list[int]:
             pid = int(pid_s)
         except ValueError:
             continue
-        if pid == me or "hr_link.py" not in cmd:
+        if pid in (me, keep) or "hr_link.py" not in cmd:
             continue
         first = (cmd.split() or [""])[0]
         if "python" in first:
@@ -129,12 +135,11 @@ def report(addr: str) -> None:
     print(f"strap {addr[-5:]}: " + ("LINKED" if connected(addr) else "not linked"))
     print("discovery: " + ("ON" if discovering() else "off"))
     if hold:
-        print(f"!! STRAY HOLDER: hr_link pid {hold[0]}, up {hold[1] / 60:.1f} min. It owns the "
-              "adapter, so any other connect fails InProgress / not-found. Release it:\n"
-              "     hr_link.py --release")
+        print(f"holder: hr_link pid {hold[0]}, up {hold[1] / 60:.1f} min — it owns the adapter "
+              "and is holding the link for you. Reuse it, or `hr_link.py --release` to clear it.")
     if strays:
-        print(f"!! OTHER hr_link PROCESSES: {strays}. No pidfile, so they predate this version — "
-              "but they still take discovery on their next retry. Stop them before linking.")
+        print(f"!! OTHER hr_link PROCESSES (no pidfile): {strays}. They take discovery on their "
+              "next retry — stop them before linking.")
     if not hold and not strays and discovering():
         print("!! discovery is ON but no hr_link owns it — something else has the adapter. "
               "Stop it (`bluetoothctl scan off`) rather than improvising around it.")

@@ -374,14 +374,16 @@ async def main() -> int:
         if dual and not ch2_ok:
             log("!! REFUSING TO DRIVE: channel 2 was requested but does not read "
                 "Active/plugged. Plug ch2 pads (NEVER across heart or chest) and "
-                "set ch2 to Manual by hand on the box — the box refuses "
-                "pattern writes over BLE. Nothing was driven on either channel.")
+                "set ch2's box Pattern slot to a running waveform by hand (e.g. "
+                "Stroke) — the box refuses pattern writes over BLE. Nothing was "
+                "driven on either channel.")
             return 1
         pl.channels = [0, 1] if dual else [0]
         log(f"live channels: {[c + 1 for c in pl.channels]}")
-        log("pattern : the box refuses PA writes — set EVERY driven channel to Manual "
-            "BY HAND on the box (blank slots reject power; patterned slots run the "
-            "box's generator on top of ours)")
+        log("pattern : the box refuses PA writes — set EVERY driven channel's box "
+            "Pattern slot to a RUNNING waveform BY HAND (e.g. Stroke). A blank slot rejects "
+            "power; the box's own generator under our stream is what MA dials, so that is the "
+            "wanted state, not a conflict. Do not park the slot on Manual.")
         # documented failure mode: a live channel (CA Active) with a blank/UNPLUG'D
         # pattern slot REJECTS power writes — the box echoes PW:0. Surface it loudly
         # so a silent channel is diagnosed, never "fixed" by raising power.
@@ -391,8 +393,9 @@ async def main() -> int:
                 slot = str(pa_list[ch]).strip() if ch < len(pa_list) else ""
                 if slot.lower() in ("", "unplugged", "unplug'd", "blank"):
                     log(f"!! WARNING: ch{ch + 1} pattern slot reads '{slot}' — the box may "
-                        f"REJECT power writes on it (PW echoes 0). Set that channel to "
-                        f"Manual by hand on the box. Never raise power to diagnose silence.")
+                        f"REJECT power writes on it (PW echoes 0). Set that channel's box "
+                        f"Pattern slot to a running waveform by hand. Never raise power to "
+                        f"diagnose silence.")
 
         pl.deadline = time.time() + a.secs
 

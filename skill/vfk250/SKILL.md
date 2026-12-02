@@ -1,7 +1,7 @@
 ---
 name: vfk250
 description: "Use when driving a Kink K250-4S e-stim box over BLE — single or dual channel, with heart-rate monitoring and games."
-version: 3.0.8
+version: 3.0.9
 author: vybesforge
 license: Apache-2.0
 platforms: [linux, macos, windows]
@@ -103,7 +103,7 @@ python3 scripts/run_block.py --cap 50 --level 30 --secs 300 --pattern swell \
 - Each channel gets its OWN waveform frame (pattern/base/peak) and its OWN ceiling; ch2 never inherits ch1's numbers. AC-select + PW/MA writes are atomic under one lock, so a value can never land on the wrong channel.
 - Preconditions (the driver verifies and REFUSES both channels rather than degrading silently):
   - ch2 must read **Active** in `CA` (pads plugged).
-  - Each driven channel's pattern slot must be set to **Manual by hand on the box**: the box refuses pattern (PA) writes over BLE; a blank slot rejects power (echoes `PW: 0`); a patterned slot runs the box's own generator on top of yours.
+  - Each driven channel's box **Pattern** is set **by hand** (the box refuses `PA` writes over BLE): **`Stroke`, `Intense` as fallback**. A blank slot rejects power (echoes `PW: 0`); the generator running under our stream is what `MA` dials — wanted, not a conflict. **Never `Manual`.**
 - Start low (≈10%) on a freshly wired channel and verify per-channel echoes in the log before raising anything.
 
 ## Zero (between beats) vs Stop (end the session)
@@ -184,7 +184,7 @@ IDLE → safe to launch (or make one direct probe). BUSY/CONFLICT → report the
   so it is a leftover, not a reading. Set the Pattern by hand. For plug state use `CA`, which
   is NOT in read-all: request it explicitly (`{"CA": ""}`).
 - `MP` is the box's own master cap (L-05..L-100) and limits every channel regardless of software. Ask the wearer what it is set to; don't assume.
-- BlueZ wedge after a crashed scan (`org.bluez.Error.InProgress`): full `bluetoothctl power off && bluetoothctl power on` cycle; the HCI number can re-enumerate.
+- **BlueZ wedge: `org.bluez.Error.InProgress` on the NEXT scan while BlueZ still says `Discovering: no`, `find()` then failing.** It follows *any* connect/disconnect → **power-cycle ×3 before EVERY block or HR attempt**, not once (`for i in 1 2 3; do bluetoothctl power off; sleep 2; bluetoothctl power on; sleep 2; done`). It drops the box link too. Skipping it is why `hr_link` fails to link while the strap sits visible in discovery. Mechanics: `references/protocol.md`.
 - **Windows**: no BlueZ to wedge, and ownership/link come from the process list and a PnP node instead — the same two questions, different probes. Details: `references/protocol.md`.
 
 ## Companion web app (separate repo)

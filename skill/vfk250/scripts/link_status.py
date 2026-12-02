@@ -23,6 +23,12 @@ import time
 # blocked the block launch the feed exists to serve.
 DRIVERS = {"k250_play2.py"}
 
+# HR scripts that hold the ADAPTER rather than the box: hr_link holds discovery, hr_drive
+# holds the strap. Neither is a box driver, but on one controller either one blocks the next
+# scan/connect — so an IDLE verdict that ignores them is a lie (a stray hr_drive left over
+# from a dead session held the strap through a whole debugging session).
+HR_SCRIPTS = {"hr_link.py", "hr_drive.py"}
+
 IS_WIN = os.name == "nt"
 
 
@@ -189,6 +195,32 @@ def connected_devices():
         return None
 
 
+def _hr_holders(proc=Path('/proc')):
+    """Live HR scripts holding the ADAPTER (hr_link discovery / hr_drive strap). POSIX only.
+
+    Not box drivers — they hold the strap, not the box — but on a single controller either
+    one blocks the next scan/connect, so IDLE must not be claimed while one is alive.
+    """
+    found = []
+    try:
+        entries = list(proc.iterdir())
+    except OSError:
+        return found
+    for p in entries:
+        if not p.name.isdigit():
+            continue
+        try:
+            args = (p / 'cmdline').read_bytes().decode().rstrip('\0').split('\0')
+        except OSError:
+            continue
+        if not args or 'python' not in Path(args[0]).name.lower():
+            continue
+        script = next((Path(a).name for a in args[1:] if Path(a).name in HR_SCRIPTS), None)
+        if script:
+            found.append({'pid': int(p.name), 'script': script})
+    return found
+
+
 def _hr_link_holder(runtime, now):
     """A live hr_link holding the adapter's discovery, as {'pid','age_seconds'} or None.
 
@@ -260,8 +292,14 @@ def snapshot(runtime=None, proc=Path('/proc'), connected=None, now=None):
                   'idle adapter.')
     else:
         action = 'IDLE: no known driver or named connected box. A single k250-status probe is now appropriate.'
+    result['hr_holders'] = [] if IS_WIN else _hr_holders()
     result['hr_link_holder'] = _hr_link_holder(runtime, now)
     result['assessment'] = action
+    if result['hr_holders']:
+        who = ', '.join(f"{h['script']} pid {h['pid']}" for h in result['hr_holders'])
+        result['assessment'] += (f" NOTE: an HR process holds the ADAPTER ({who}). It holds the "
+                                 "strap, not the box, but it blocks the next scan/connect — "
+                                 "release or kill it before launching.")
     if result['hr_link_holder']:
         h = result['hr_link_holder']
         result['assessment'] += (f" NOTE: hr_link pid {h['pid']} has held discovery for "

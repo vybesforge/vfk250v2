@@ -30,9 +30,10 @@ when `FV` never arrives.
   `AC` then write, serialized so select+write is atomic.
 - The box HOLDS `PW` and `MA` per channel once written. A PATTERN CHANGE (`PA`) zeroes that
   channel's power and frequency.
-- Blocked at BOTH ends: a BLANK pattern slot rejects power writes (echoes `{"PW": 0}`), and on
-  this firmware a slot that is not blank runs the box's own generator on top of ours. Every
-  driven channel's slot must be set to **Manual by hand**.
+- A BLANK pattern slot rejects power writes (echoes `{"PW": 0}`). A slot set to one of the box's
+  own waveforms runs that generator, and **that is the state `MA` dials** — set every driven
+  channel's slot **by hand** to **`Stroke`** (`Intense` as fallback). Not `Manual`: it is the
+  wrong slot for this driver, and the character axis then has nothing to act on.
 - **Plug detection: only `CA` is authoritative.** Ask it explicitly. `PA` says `UNPLUG'D` for
   channels `CA` calls `Active`, and every `PA` slot reads `Rhythm` whatever is selected — so
   neither is a read of anything; ask the wearer.
@@ -78,3 +79,21 @@ the column, not the letters — the collision is the firmware's, not ours.
   connected) with the platform's own tools. On Windows a Bluetooth PnP node exists only while
   the peripheral is CONNECTED, so that listing IS the live-link signal; a non-paired Web
   Bluetooth link is invisible to it.
+
+## The BlueZ wedge (and why the cycle is ×3)
+
+After **any** connect/disconnect the adapter can wedge. The signature: bleak raises
+`org.bluez.Error.InProgress` on the *next* scan while BlueZ still reports `Discovering: no`,
+and `find()` then fails in ~2 s regardless of the timeout — so it reads as "the device is
+gone" when the adapter is the thing that is stuck.
+
+Fix, **before every block or HR attempt, not after it breaks**:
+
+```bash
+for i in 1 2 3; do bluetoothctl power off; sleep 2; bluetoothctl power on; sleep 2; done
+```
+
+Three times, not one. It drops the box link, so redo the block afterwards — and note the
+wedge *returns* after the strap drops mid-scene, so a second HR attempt needs the cycle
+again. A strap that is plainly visible in discovery but will not connect is this, almost
+always.

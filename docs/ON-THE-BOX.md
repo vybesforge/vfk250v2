@@ -1,8 +1,5 @@
 # On-the-box check — the gate before publishing
 
-> **Testing 3.x specifically?** `docs/NEXT-SESSION.md` is the session plan: what changed since
-> 2.3.4, the ordered tests with pass/fail criteria, and the traps. This file is the general gate.
-
 The unit suites drive the REAL `Player` against a stub box, so they prove the logic and
 prove nothing about the radio, the firmware, or the box's own echo. Anything that
 touches the driver path needs this list before it goes to the repo.
