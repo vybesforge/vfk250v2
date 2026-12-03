@@ -6,7 +6,6 @@
 # majors — bleak's API has been stable across 0.x/1.x but not its package metadata,
 # so a range is safer than a ceiling.
 #
-# The companion web app has its own requirements.txt in its own repo
-# (vybesforge/vfk250-web) — the bridge's deps do not belong on a driver box.
+# Driver only: no web-bridge packages belong here.
 
 bleak>=0.22,<2

@@ -1,31 +1,31 @@
 # vfk250
 
-**Drive the Kink K250-4S e-stim box from an AI agent or a browser** — single or
-dual channel, with hard safety rails.
+**A [Hermes](https://hermes-agent.nousresearch.com/docs) skill that drives a Kink K250-4S
+e-stim box over BLE** — single or dual channel, with hard safety rails.
 
-Two halves, two repos:
-
-| | what | who it's for |
-|---|---|---|
-| [`skill/vfk250/`](skill/vfk250/) | A [Hermes Agent](https://hermes-agent.nousresearch.com/docs) skill: lean V2 driver manual + self-contained scripts | any Hermes profile — drop it in the skills directory and the agent can drive the box |
-| [vfk250-web](https://github.com/vybesforge/vfk250-web) | Companion web app (**separate repo**): FastAPI bridge + single-page UI (chat personas, per-channel ceilings, stim queue, portrait generation) | anyone — runs standalone, no Hermes required |
+Drop [`skill/vfk250/`](skill/vfk250/) into a Hermes profile's skills directory and the
+agent can drive the box. The front door is `scripts/k250` (Linux/macOS: `bash`, `sh` or
+`python3`; Windows: `k250.cmd` or `py scripts\k250 ...`).
 
 The engine layer (BLE client, codec, 65-pattern waveform engine, stop) comes
 from [k250-forge](https://github.com/vybesforge/k250-forge) (Apache-2.0, see
-[NOTICE](NOTICE)). V2 adds:
+[NOTICE](NOTICE)), which also hosts the companion web UI. This repo is the skill
+and its tests; it does not ship a web app.
 
-- **One front door** — `scripts/k250` (works under `bash`, `sh` or `python3`). A control queue
-  (`control/NNNNNNNNN.json`) carries mid-scene messages; one ceiling per channel is applied at
-  the final write. `zero` is not stop; there is no `pause`/`resume`.
+V2 adds:
+
+- **One front door** — `scripts/k250`. A control queue (`control/NNNNNNNNN.json`) carries
+  mid-scene messages; one ceiling per channel is applied at the final write. `zero` is
+  not stop; there is no `pause`/`resume`.
 - **One driver, one or two channels** — `k250_play2.py` gives every channel its
   own waveform frame and ceiling; AC-select + power writes are atomic under one
   lock, so a value can never land on the wrong channel.
-- **Caller ceilings** — the cap comes from the wearer's word this session (or
-  the web page's sliders), enforced in both the launcher and the driver. No
-  limits file to drift.
+- **Caller ceilings** — the cap comes from the wearer's word this session, enforced
+  in both the launcher and the driver. No limits file to drift.
 - **Detached HR games** — `k250 game MODE CAP SECS` starts the chain in the background and
   returns at once; `k250 hr` is the only way to read the heart rate (it will not present a
   stale sample as current); `k250 game stop` ends it. A game and a pattern never run together.
+  The HR strap link is Linux-only (`bluetoothctl`); driving the box works on all three OSes.
 - **Honest channel detection** — plug status is read from the box's `CA` array
   (the `PA` pattern slots lie about it; see the protocol reference).
 - **Fail-closed everywhere** — unknown firmware, unplugged requested channel,
@@ -35,13 +35,10 @@ from [k250-forge](https://github.com/vybesforge/k250-forge) (Apache-2.0, see
   check and the stop use whichever the host offers (`/proc` + `bluetoothctl`,
   the CIM process list + the present Bluetooth PnP tree, or `ps -eo` +
   `system_profiler`); the driver itself is one code path everywhere.
-- **Loopback by default** — the web bridge listens on `127.0.0.1` and gates
-  state-changing requests on `Origin`; exposing it past loopback is deliberate
-  and, being unauthenticated, yours to protect. A stop is CONFIRMED only when the
-  box echoes `PW=0`, and a driver that can't confirm zero exits with an
-  unconfirmed-zero code rather than claiming success.
+- A stop is CONFIRMED only when the box echoes `PW=0`, and a driver that can't confirm
+  zero exits with an unconfirmed-zero code rather than claiming success.
 
-## The safety contract (both halves)
+## The safety contract
 
 1. A ceiling is obtained from the wearer **per session**; nothing drives without one.
 2. Channel 1 only unless the wearer says channel 2 is wired and placed. **Current never crosses the heart or chest.**
@@ -94,11 +91,10 @@ Before publishing any change: [`docs/ON-THE-BOX.md`](docs/ON-THE-BOX.md) — the
 Testing 4.x end to end: run the suite (`K250_SKIP_ADAPTER_CYCLE=1 K250_TOUR_TEST=1; for t in tests/test_*.py; do python3 "$t" || echo FAIL $t; done`)
 and then `docs/ON-THE-BOX.md`, which is the gate. Nothing here drives the radio.
 Protocol details and firmware traps: [`skill/vfk250/references/protocol.md`](skill/vfk250/references/protocol.md).
-Web app (separate repo): [vfk250-web](https://github.com/vybesforge/vfk250-web).
 
 ## Hardware
 
-[Kink K250-4S](https://kinkstore.com) 4-channel e-stim power box, firmware
+[Kink K250-4S](https://kinkstore.com) 4-channel e-stim box, firmware
 **2.x only** — the driver refuses any other major. Update at
 https://www.kinkstore.com/estim/firmware/ . BLE name `Kx250-4S`. Hosts: Linux (BlueZ), Windows
 (WinRT) and macOS —
