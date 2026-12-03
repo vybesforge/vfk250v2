@@ -64,4 +64,4 @@ tick and clamped under it (missing/garbage → the ceiling). Lower it mid-scene,
 ## Safety
 Stale HR (>~6 s) holds LOW and says so once. `--cap` is clamped again by the driver; MA clamped 1..99.
 STOP/SIGINT/SIGTERM rest at 1% with the link held. A killed controller may leave the box energised (no
-dead-man timer): confirm PW=0 with `k250_stop.py` before restarting.
+dead-man timer): confirm PW=0 with `k250 stop` before restarting.

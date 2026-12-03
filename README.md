@@ -14,12 +14,18 @@ The engine layer (BLE client, codec, 65-pattern waveform engine, stop) comes
 from [k250-forge](https://github.com/vybesforge/k250-forge) (Apache-2.0, see
 [NOTICE](NOTICE)). V2 adds:
 
+- **One front door** — `scripts/k250` (works under `bash`, `sh` or `python3`). A control queue
+  (`control/NNNNNNNNN.json`) carries mid-scene messages; one ceiling per channel is applied at
+  the final write. `zero` is not stop; there is no `pause`/`resume`.
 - **One driver, one or two channels** — `k250_play2.py` gives every channel its
   own waveform frame and ceiling; AC-select + power writes are atomic under one
   lock, so a value can never land on the wrong channel.
 - **Caller ceilings** — the cap comes from the wearer's word this session (or
   the web page's sliders), enforced in both the launcher and the driver. No
   limits file to drift.
+- **Detached HR games** — `k250 game MODE CAP SECS` starts the chain in the background and
+  returns at once; `k250 hr` is the only way to read the heart rate (it will not present a
+  stale sample as current); `k250 game stop` ends it. A game and a pattern never run together.
 - **Honest channel detection** — plug status is read from the box's `CA` array
   (the `PA` pattern slots lie about it; see the protocol reference).
 - **Fail-closed everywhere** — unknown firmware, unplugged requested channel,
@@ -49,18 +55,24 @@ from [k250-forge](https://github.com/vybesforge/k250-forge) (Apache-2.0, see
 # driver environment (bleak)
 python3 -m venv ~/.vfk250 && ~/.vfk250/bin/pip install bleak
 export VK250_PY=~/.vfk250/bin/python
+K=skill/vfk250          # or the installed skill folder
 
-# read-only ownership/link check (never touches BLE unless IDLE)
-python3 skill/vfk250/scripts/link_status.py
+# read-only ownership/link check
+$K/scripts/k250 link
 
 # one bounded block: 30% for 5 minutes, ceiling 50
-python3 skill/vfk250/scripts/run_block.py --cap 50 --level 30 --secs 300 --pattern tide
+$K/scripts/k250 block --cap 50 --level 30 --secs 300 --pattern tide
 
 # one bounded block with a power envelope: 10% floor, 25% peak
-python3 skill/vfk250/scripts/run_block.py --cap 50 --level 25 --base 10 --peak 25 --secs 300 --pattern swell
+$K/scripts/k250 block --cap 50 --level 25 --base 10 --peak 25 --secs 300 --pattern swell
 
-# stop (kills drivers, zeroes every plugged channel, prints confirmation)
-"$VK250_PY" skill/vfk250/scripts/k250_stop.py
+# heart-rate game (background; returns at once). Check with k250 hr; never cat hr-live.json.
+$K/scripts/k250 game earned 80 300
+$K/scripts/k250 hr
+$K/scripts/k250 game stop
+
+# stop the box (kills any driver, zeroes every plugged channel, prints confirmation)
+$K/scripts/k250 stop
 ```
 
 On Windows the driver venv lives under `Scripts\` instead of `bin/`:
@@ -73,7 +85,7 @@ $env:VK250_PY = "$HOME\.vfk250\Scripts\python.exe"
 
 Full operating manual: [`skill/vfk250/SKILL.md`](skill/vfk250/SKILL.md).
 Before publishing any change: [`docs/ON-THE-BOX.md`](docs/ON-THE-BOX.md) — the hardware gate the unit tests cannot cover.
-Testing 3.x end to end: run the suite (`for t in tests/test_*.py; do python3 "$t" || echo FAIL $t; done`)
+Testing 4.x end to end: run the suite (`K250_SKIP_ADAPTER_CYCLE=1 K250_TOUR_TEST=1; for t in tests/test_*.py; do python3 "$t" || echo FAIL $t; done`)
 and then `docs/ON-THE-BOX.md`, which is the gate. Nothing here drives the radio.
 Protocol details and firmware traps: [`skill/vfk250/references/protocol.md`](skill/vfk250/references/protocol.md).
 Web app (separate repo): [vfk250-web](https://github.com/vybesforge/vfk250-web).
@@ -84,8 +96,10 @@ Web app (separate repo): [vfk250-web](https://github.com/vybesforge/vfk250-web).
 **2.x only** — the driver refuses any other major. Update at
 https://www.kinkstore.com/estim/firmware/ . BLE name `Kx250-4S`. Hosts: Linux (BlueZ), Windows
 (WinRT) and macOS —
-all verified against real hardware. Nothing here is medical advice; the wearer
-owns every limit.
+all verified against real hardware. Before a session, set the box's own **Pattern = Stroke** and
+**Ramp Time = 0** by hand (neither is readable or settable over BLE on fw 2.x). The box powers
+itself off after ~10 min at PW 0; park at PW 1 between scenes. Nothing here is medical advice;
+the wearer owns every limit.
 
 ## License
 

@@ -1,7 +1,13 @@
 # Changelog
 
-## Unreleased — one queue, one ceiling, no HR game on top of a pattern
+## 4.0.0 — firmware 2.x only, a queue, and an honest heart rate
 
+A breaking release against 3.1.0: firmware v1 is refused, the `pause`/`resume` verbs stay gone,
+and the warm hold is gone too. Teardown is always cold. Confirmed on the box (fw 2.00.09) and in
+the stub suite.
+
+- **Firmware 2.x only.** v1 is refused (it was the last firmware that accepted a `PA` write). The box's own pattern and Ramp Time are not on BLE: set Pattern = Stroke and Ramp Time = 0 by hand.
+- **The warm hold is gone.** Every ending of an HR game (finish, stop, signal, failure, or the feed dying) zeroes the box, releases the strap, marks the HR file stopped and clears the lock/pid files.
 - **HR-107: a stale heart rate is never current.** A foreground tool timeout killed the HR chain;
   `hr-live.json` kept the last beat and a model `cat`'d it as live. Now: `hr_session.py` starts the
   chain DETACHED (own session, log `~/.cache/k250/hr-run.log`) and returns one line at once, with

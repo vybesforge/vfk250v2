@@ -12,11 +12,12 @@ pass — "it felt fine" is not a result.
 NOW, from the wearer, for this session. The stop word (default `red`) is absolute.
 
 Set a low ceiling for all of this — every step below is a plumbing check, not a scene.
+`K` below is `skill/vfk250` in this repo (or the installed skill folder).
 
 ## 1. The driver still connects, drives and zeroes
 
 ```bash
-python3 scripts/run_block.py --cap 15 --level 12 --secs 30 --pattern flat
+$K/scripts/k250 block --cap 15 --level 12 --secs 30 --pattern flat
 ```
 
 Then read the log it prints, WHOLE (it is compact):
@@ -33,7 +34,7 @@ Then read the log it prints, WHOLE (it is compact):
 ## 2. Live control, in the BOX's own numbers
 
 ```bash
-python3 scripts/k250_control.py speed 50     # box MA, 0..100
+$K/scripts/k250 speed 50     # box MA, 0..100
 ```
 
 The box must echo `STATE: {"MA": 50}`; `speed 101` must be REFUSED before anything is sent.
@@ -41,9 +42,9 @@ The box must echo `STATE: {"MA": 50}`; `speed 101` must be REFUSED before anythi
 ## 3. The zero channel — the safety path
 
 ```bash
-python3 scripts/k250_control.py zero      # PW=0, LINK HELD, run alive
-python3 scripts/k250_control.py level 12  # lift the zero / move the level
-python3 scripts/k250_control.py kill      # zero AND end the run
+$K/scripts/k250 zero      # PW=0, LINK HELD, run alive
+$K/scripts/k250 level 12  # lift the zero / move the level
+$K/scripts/k250 kill      # zero AND end the run
 ```
 
 `zero` must drop power to nothing while the log keeps ticking (link held). Pattern ticks
@@ -54,7 +55,7 @@ it as a stop.
 ## 4. A pattern that moves the character
 
 ```bash
-python3 scripts/run_block.py --cap 15 --level 12 --secs 60 --pattern speed_sweep
+$K/scripts/k250 block --cap 15 --level 12 --secs 60 --pattern speed_sweep
 ```
 
 Flat power, MA sweeping. The wearer should feel the sweep OPEN into a buzz at the start; if it thickens
@@ -62,25 +63,25 @@ into a thump instead, the MA axis is inverted somewhere. Stop and fix before pub
 
 ## 5. The heart-rate path end to end
 
-Strap in Broadcast HR. **Order matters** (block first, strap second):
+Strap in Broadcast HR. The game starts DETACHED and returns at once (a tool timeout must not
+kill it). **Never `cat` hr-live.json.**
 
 ```bash
-python3 scripts/run_block.py --cap 20 --level 12 --secs 180 --pattern flat
-python3 scripts/hr_link.py                      # background it; prints STRAP LINKED
-python3 scripts/hr_drive.py --trace ~/.cache/k250/hr-live.json --feed-only    # background too
-python3 scripts/hr_modes.py mirror --cap 20 --secs 60                         # foreground
+$K/scripts/k250 game mirror 20 60     # START: mode CAP% SECS; up to ~3 min to link the strap
+$K/scripts/k250 game status           # running? which stage?
+$K/scripts/k250 hr                    # `HR 86 (live, 1s old)` or `NO LIVE HR (...)` — the only read
+$K/scripts/k250 game stop             # end it, zero the box, free the strap
 ```
 
-- `hr_link.py --check` reports the link and names any stray holder.
-- `hr_modes` prints its `effective:` bands, and a beat per heartbeat. It sends the MA itself
-  -- one axis, so there is no arithmetic left for the games to do.
-- Run `python3 tests/test_hr_intact.py` — it pins all of this by name so it cannot vanish
-  quietly.
+- `k250 hr` must never print a stale sample as current. On `NO LIVE HR`, say so.
+- `hr_modes` (in the log) prints its `effective:` bands, and a beat per heartbeat.
+- Run `python3 tests/test_hr_intact.py` and `python3 tests/test_hr_stale.py` — they pin this
+  by name so it cannot vanish quietly.
 
 ## 6. Stop it properly
 
 ```bash
-python3 scripts/k250_stop.py
+$K/scripts/k250 stop
 ```
 
 Exit 0 = the box echoed `PW=0` on every plugged channel. Anything else is UNCONFIRMED:
@@ -90,8 +91,8 @@ its last power with no dead-man switch.
 ## Then
 
 ```bash
+K250_SKIP_ADAPTER_CYCLE=1 K250_TOUR_TEST=1
 for t in tests/test_*.py; do python3 $t || break; done
-K250_TOUR_TEST=1 python3 tests/test_hr_games_tour.py     # slow (~1 min); run when HR or control changed
 ```
 
 All green, every step above seen with your own eyes, and only then a push.
